@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Dashboard — Scan & Imprime</title>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Sans:wght@300;400;500&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --black: #0d0d0c;
+      --white: #fafaf8;
+      --grey: #6b6b67;
+      --light: #f2f1ed;
+      --border: #e0dfd9;
+      --accent: #2d5a27;
+      --accent-light: #eef4ed;
+      --red: #c0392b;
+      --gold: #b8860b;
+    }
+
+    body { font-family: 'DM Sans', sans-serif; font-weight: 300; background: var(--black); color: var(--white); min-height: 100vh; }
+
+    /* ── Login ── */
+    .login-screen {
+      position: fixed; inset: 0;
+      background: var(--black);
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      z-index: 100; padding: 2rem;
+    }
+    .login-screen.hidden { display: none; }
+    .login-logo { font-family: 'DM Serif Display', serif; font-size: 2rem; font-weight: 400; color: var(--white); margin-bottom: 0.3rem; }
+    .login-tagline { font-size: 0.72rem; letter-spacing: 0.2em; text-transform: uppercase; color: #555; margin-bottom: 3rem; }
+    .login-box { width: 100%; max-width: 320px; }
+    .login-label { font-size: 0.72rem; letter-spacing: 0.1em; text-transform: uppercase; color: #666; margin-bottom: 0.5rem; display: block; }
+    .login-input {
+      width: 100%; padding: 0.85rem 1rem;
+      background: #1a1a18; border: 1px solid #333;
+      border-radius: 6px; color: var(--white);
+      font-family: 'DM Sans', sans-serif; font-size: 0.95rem;
+      outline: none; margin-bottom: 1rem;
+      transition: border-color 0.2s;
+    }
+    .login-input:focus { border-color: var(--accent); }
+    .login-btn {
+      width: 100%; padding: 0.9rem;
+      background: var(--accent); color: var(--white);
+      border: none; border-radius: 6px;
+      font-family: 'DM Sans', sans-serif; font-size: 0.9rem;
+      font-weight: 500; cursor: pointer;
+      transition: background 0.2s;
+    }
+    .login-btn:hover { background: #234a1f; }
+    .login-error { font-size: 0.8rem; color: var(--red); margin-top: 0.8rem; text-align: center; display: none; }
+
+    /* ── App ── */
+    .app { display: none; min-height: 100vh; background: var(--light); color: var(--black); }
+    .app.visible { display: block; }
+
+    /* ── Header ── */
+    .top-bar {
+      background: var(--black); color: var(--white);
+      padding: 1rem 1.5rem;
+      display: flex; align-items: center; justify-content: space-between;
+      position: sticky; top: 0; z-index: 10;
+    }
+    .top-bar-logo { font-family: 'DM Serif Display', serif; font-size: 1.2rem; font-weight: 400; }
+    .top-bar-sub { font-size: 0.65rem; letter-spacing: 0.15em; text-transform: uppercase; color: #666; }
+    .top-bar-right { display: flex; align-items: center; gap: 1rem; }
+    .live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: pulse 2s infinite; }
+    @keyframes pulse { 0%,100%{opacity:1}50%{opacity:0.3} }
+    .live-label { font-size: 0.7rem; color: #888; }
+    .btn-logout { background: transparent; border: 1px solid #333; color: #888; border-radius: 5px; padding: 0.3rem 0.7rem; font-size: 0.72rem; cursor: pointer; font-family: 'DM Sans', sans-serif; }
+    .btn-logout:hover { border-color: var(--red); color: var(--red); }
+
+    /* ── Global stats ── */
+    .global-stats {
+      background: var(--black); color: var(--white);
+      padding: 1.5rem 1.5rem 2rem;
+      border-bottom: 1px solid #1a1a18;
+    }
+    .global-stats-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 1px;
+      background: #222;
+      border: 1px solid #222;
+      border-radius: 8px;
+      overflow: hidden;
+      max-width: 700px;
+    }
+    .global-stat {
+      background: #111;
+      padding: 1rem 1.2rem;
+      text-align: center;
+    }
+    .global-stat-label { font-size: 0.62rem; letter-spacing: 0.12em; text-transform: uppercase; color: #666; margin-bottom: 0.4rem; }
+    .global-stat-value { font-family: 'DM Serif Display', serif; font-size: 1.6rem; color: var(--white); }
+    .global-stat-value.green { color: #4caf50; }
+
+    /* ── Main ── */
+    main { padding: 1.5rem; max-width: 900px; margin: 0 auto; }
+
+    /* ── Add client ── */
+    .section-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 1rem; }
+    .section-title-text { font-size: 0.68rem; font-weight: 500; letter-spacing: 0.15em; text-transform: uppercase; color: var(--grey); }
+    .btn-add { background: var(--accent); color: var(--white); border: none; border-radius: 6px; padding: 0.5rem 1rem; font-size: 0.8rem; font-weight: 500; cursor: pointer; font-family: 'DM Sans', sans-serif; }
+    .btn-add:hover { background: #234a1f; }
+
+    /* ── Client cards ── */
+    .clients-grid { display: flex; flex-direction: column; gap: 0.8rem; }
+
+    .client-card {
+      background: var(--white);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .client-card-header {
+      padding: 1rem 1.2rem;
+      display: flex; align-items: center; justify-content: space-between;
+      border-bottom: 1px solid var(--border);
+      cursor: pointer;
+    }
+    .client-name { font-family: 'DM Serif Display', serif; font-size: 1.1rem; }
+    .client-meta { font-size: 0.75rem; color: var(--grey); margin-top: 0.1rem; }
+    .client-header-right { display: flex; align-items: center; gap: 0.8rem; }
+    .client-ca-today { font-family: 'DM Serif Display', serif; font-size: 1.1rem; color: var(--accent); }
+    .client-ca-label { font-size: 0.62rem; color: var(--grey); text-align: right; }
+    .status-pill { font-size: 0.65rem; font-weight: 500; padding: 0.2rem 0.6rem; border-radius: 20px; letter-spacing: 0.08em; text-transform: uppercase; }
+    .status-pill.active { background: var(--accent-light); color: var(--accent); }
+    .status-pill.inactive { background: #f5f0f0; color: #999; }
+
+    .client-card-body { padding: 1rem 1.2rem; display: none; }
+    .client-card-body.open { display: block; }
+
+    .client-stats-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5rem; margin-bottom: 1rem; }
+    .client-stat { background: var(--light); border-radius: 6px; padding: 0.6rem 0.8rem; text-align: center; }
+    .client-stat-label { font-size: 0.6rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--grey); margin-bottom: 0.2rem; }
+    .client-stat-value { font-family: 'DM Serif Display', serif; font-size: 1.1rem; }
+
+    .client-chart { height: 40px; display: flex; align-items: flex-end; gap: 2px; margin-bottom: 1rem; }
+    .client-chart-bar { flex: 1; background: var(--accent); border-radius: 1px 1px 0 0; opacity: 0.5; min-height: 1px; }
+    .client-chart-bar.today { opacity: 1; }
+
+    .client-links { display: flex; gap: 0.5rem; }
+    .btn-link { flex: 1; padding: 0.5rem; text-align: center; font-size: 0.78rem; font-weight: 500; border-radius: 5px; text-decoration: none; font-family: 'DM Sans', sans-serif; }
+    .btn-link-primary { background: var(--black); color: var(--white); }
+    .btn-link-secondary { background: var(--light); color: var(--black); border: 1px solid var(--border); }
+    .btn-delete { padding: 0.5rem 0.8rem; background: transparent; color: var(--red); border: 1px solid #f0d0cc; border-radius: 5px; font-size: 0.78rem; cursor: pointer; font-family: 'DM Sans', sans-serif; }
+    .btn-delete:hover { background: #fdf0ee; }
+
+    /* ── Add client modal ── */
+    .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 50; display: flex; align-items: center; justify-content: center; padding: 1rem; opacity: 0; pointer-events: none; transition: opacity 0.2s; }
+    .modal-overlay.show { opacity: 1; pointer-events: all; }
+    .modal { background: var(--white); border-radius: 12px; padding: 2rem; max-width: 400px; width: 100%; }
+    .modal h2 { font-family: 'DM Serif Display', serif; font-size: 1.4rem; font-weight: 400; margin-bottom: 1.5rem; }
+    .modal-field { margin-bottom: 1rem; }
+    .modal-field label { display: block; font-size: 0.72rem; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; color: var(--grey); margin-bottom: 0.4rem; }
+    .modal-field input { width: 100%; padding: 0.7rem 0.9rem; border: 1px solid var(--border); border-radius: 5px; background: var(--light); font-family: 'DM Sans', sans-serif; font-size: 0.9rem; outline: none; }
+    .modal-field input:focus { border-color: var(--accent); }
+    .modal-actions { display: flex; gap: 0.6rem; margin-top: 1.5rem; }
+    .modal-save { flex: 1; padding: 0.8rem; background: var(--black); color: var(--white); border: none; border-radius: 6px; font-family: 'DM Sans', sans-serif; font-size: 0.88rem; font-weight: 500; cursor: pointer; }
+    .modal-cancel { padding: 0.8rem 1rem; background: var(--light); color: var(--black); border: 1px solid var(--border); border-radius: 6px; cursor: pointer; font-family: 'DM Sans', sans-serif; }
+
+    /* ── Empty state ── */
+    .empty-clients { text-align: center; padding: 4rem 1rem; color: var(--grey); }
+    .empty-clients p { font-size: 0.9rem; line-height: 1.6; margin-bottom: 1.5rem; }
+
+    /* ── Toast ── */
+    .toast { position: fixed; bottom: 1.5rem; left: 50%; transform: translateX(-50%); background: var(--black); color: white; padding: 0.7rem 1.4rem; border-radius: 30px; font-size: 0.85rem; font-weight: 500; opacity: 0; transition: opacity 0.3s; pointer-events: none; z-index: 200; white-space: nowrap; }
+    .toast.show { opacity: 1; }
+
+    /* ── Abonnement section dans modal ── */
+    .modal-section-toggle {
+      display: flex; align-items: center; gap: 0.5rem;
+      cursor: pointer; margin: 1.2rem 0 0;
+      color: var(--grey); font-size: 0.72rem;
+      letter-spacing: 0.1em; text-transform: uppercase;
+      font-weight: 500; user-select: none;
+    }
+    .modal-section-toggle::before {
+      content: '▸'; font-size: 0.65rem; transition: transform 0.2s;
+    }
+    .modal-section-toggle.open::before { transform: rotate(90deg); }
+    .modal-section-divider { border: none; border-top: 1px solid var(--border); margin: 0.8rem 0 1rem; }
+    .modal-section-body { display: none; }
+    .modal-section-body.open { display: block; }
+    .modal-field select {
+      width: 100%; padding: 0.7rem 0.9rem;
+      border: 1px solid var(--border); border-radius: 5px;
+      background: var(--light); font-family: 'DM Sans', sans-serif;
+      font-size: 0.9rem; outline: none; color: var(--black);
+      appearance: none; cursor: pointer;
+    }
+    .modal-field select:focus { border-color: var(--accent); }
+    .modal-field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.7rem; }
+    .modal-field textarea {
+      width: 100%; padding: 0.7rem 0.9rem;
+      border: 1px solid var(--border); border-radius: 5px;
+      background: var(--light); font-family: 'DM Sans', sans-serif;
+      font-size: 0.9rem; outline: none; resize: vertical; min-height: 64px;
+    }
+    .modal-field textarea:focus { border-color: var(--accent); }
+
+    /* ── Abonnement badge sur la carte ── */
+    .plan-pill {
+      font-size: 0.6rem; font-weight: 500;
+      padding: 0.15rem 0.5rem; border-radius: 20px;
+      letter-spacing: 0.08em; text-transform: uppercase;
+    }
+    .plan-pill.fondateur { background: #f5f0e8; color: #8b6914; border: 1px solid #e8d9b0; }
+    .plan-pill.starter   { background: #eef4ed; color: var(--accent); }
+    .plan-pill.pro       { background: #eef0fb; color: #3b4fc4; }
+    .plan-pill.premium   { background: #f5eef8; color: #7b2fa0; }
+    .plan-pill.none      { display: none; }
+
+    @media (max-width: 480px) {
+      .global-stats-grid { grid-template-columns: repeat(2, 1fr); }
+      .client-stats-row { grid-template-columns: repeat(3, 1fr); }
+      .modal-field-row { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- Login -->
+<div class="login-screen" id="loginScreen">
+  <div class="login-logo">Scan & Imprime</div>
+  <div class="login-tagline">Dashboard opérateur</div>
+  <div class="login-box">
+    <label class="login-label">Mot de passe</label>
+    <input type="password" class="login-input" id="loginInput" placeholder="••••••••" />
+    <button class="login-btn" onclick="doLogin()">Accéder au dashboard</button>
+    <div class="login-error" id="loginError">Mot de passe incorrect</div>
+  </div>
+</div>
+
+<!-- App -->
+<div class="app" id="app">
+  <div class="top-bar">
+    <div>
+      <div class="top-bar-logo">Scan & Imprime</div>
+      <div class="top-bar-sub">Dashboard opérateur</div>
+    </div>
+    <div class="top-bar-right">
+      <span class="live-dot"></span>
+      <span class="live-label">Temps réel</span>
+      <button class="btn-logout" onclick="doLogout()">Déconnexion</button>
+    </div>
+  </div>
+
+  <div class="global-stats">
+    <div class="global-stats-grid">
+      <div class="global-stat">
+        <div class="global-stat-label">Établissements</div>
+        <div class="global-stat-value" id="gClients">—</div>
+      </div>
+      <div class="global-stat">
+        <div class="global-stat-label">CA aujourd'hui</div>
+        <div class="global-stat-value green" id="gCaJour">—</div>
+      </div>
+      <div class="global-stat">
+        <div class="global-stat-label">CA ce mois</div>
+        <div class="global-stat-value green" id="gCaMois">—</div>
+      </div>
+      <div class="global-stat">
+        <div class="global-stat-label">Impressions / mois</div>
+        <div class="global-stat-value" id="gImprMois">—</div>
+      </div>
+    </div>
+  </div>
+
+  <main>
+    <div class="section-header">
+      <span class="section-title-text">Établissements clients</span>
+      <button class="btn-add" onclick="openAddModal()">+ Ajouter un client</button>
+    </div>
+    <div class="clients-grid" id="clientsGrid">
+      <div class="empty-clients" id="emptyClients">
+        <p>Aucun établissement configuré.<br>Ajoutez votre premier client pour commencer.</p>
+        <button class="btn-add" onclick="openAddModal()">+ Ajouter un client</button>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- Modal ajout client -->
+<div class="modal-overlay" id="modalOverlay">
+  <div class="modal">
+    <h2>Nouveau client</h2>
+    <div class="modal-field">
+      <label>Nom de l'établissement</label>
+      <input type="text" id="newNom" placeholder="Ex : Tabac de la Gare" />
+    </div>
+    <div class="modal-field">
+      <label>Firebase Project ID</label>
+      <input type="text" id="newProjectId" placeholder="Ex : tabac-gare-impression" />
+    </div>
+    <div class="modal-field">
+      <label>Firebase API Key</label>
+      <input type="text" id="newApiKey" placeholder="AIza..." />
+    </div>
+    <div class="modal-field">
+      <label>URL page client</label>
+      <input type="text" id="newClientUrl" placeholder="https://scan-et-imprime.github.io/..." />
+    </div>
+    <div class="modal-field">
+      <label>URL page comptoir</label>
+      <input type="text" id="newComptoirUrl" placeholder="https://scan-et-imprime.github.io/..." />
+    </div>
+    <!-- Section abonnement (repliée par défaut) -->
+    <div class="modal-section-toggle" id="aboToggle" onclick="toggleAboSection()">Abonnement</div>
+    <hr class="modal-section-divider" />
+    <div class="modal-section-body" id="aboSection">
+      <div class="modal-field-row">
+        <div class="modal-field">
+          <label>Plan</label>
+          <select id="newPlan">
+            <option value="">— Aucun —</option>
+            <option value="fondateur">Fondateur</option>
+            <option value="starter">Starter</option>
+            <option value="pro">Pro</option>
+            <option value="premium">Premium</option>
+          </select>
+        </div>
+        <div class="modal-field">
+          <label>Statut</label>
+          <select id="newStatutAbo">
+            <option value="gratuit">Gratuit</option>
+            <option value="actif">Actif</option>
+            <option value="suspendu">Suspendu</option>
+            <option value="resilie">Résilié</option>
+          </select>
+        </div>
+      </div>
+      <div class="modal-field-row">
+        <div class="modal-field">
+          <label>Date de début</label>
+          <input type="date" id="newDateDebut" />
+        </div>
+        <div class="modal-field">
+          <label>Renouvellement</label>
+          <input type="date" id="newDateRenouvellement" />
+        </div>
+      </div>
+      <div class="modal-field">
+        <label>Montant mensuel (€)</label>
+        <input type="number" id="newMontant" placeholder="Ex : 49" min="0" step="0.01" />
+      </div>
+      <div class="modal-field">
+        <label>Note interne</label>
+        <textarea id="newNote" placeholder="Infos utiles, conditions particulières…"></textarea>
+      </div>
+    </div>
+
+    <div class="modal-actions">
+      <button class="modal-cancel" onclick="closeModal()">Annuler</button>
+      <button class="modal-save" onclick="saveClient()">Enregistrer</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+  // ── Auth simple (hors module, toujours disponible) ──
+  const DASHBOARD_PASSWORD = "scanimprime2024";
+
+  window.doLogin = function() {
+    const pwd = document.getElementById('loginInput').value;
+    if (pwd === DASHBOARD_PASSWORD) {
+      document.getElementById('loginScreen').classList.add('hidden');
+      document.getElementById('app').classList.add('visible');
+      if (window.loadClients) window.loadClients();
+    } else {
+      document.getElementById('loginError').style.display = 'block';
+    }
+  };
+
+  document.getElementById('loginInput').addEventListener('keydown', e => {
+    if (e.key === 'Enter') window.doLogin();
+  });
+
+  window.doLogout = function() {
+    document.getElementById('loginScreen').classList.remove('hidden');
+    document.getElementById('app').classList.remove('visible');
+    document.getElementById('loginInput').value = '';
+  };
+
+  // ── Clients storage (localStorage) ──
+  function getClients() {
+    try { return JSON.parse(localStorage.getItem('si_clients') || '[]'); }
+    catch { return []; }
+  }
+  function saveClients(clients) {
+    localStorage.setItem('si_clients', JSON.stringify(clients));
+  }
+
+  // ── Toast ──
+  function showToast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg; t.classList.add('show');
+    setTimeout(() => t.classList.remove('show'), 2500);
+  }
+
+  // ── Modal ──
+  window.openAddModal = function() {
+    document.getElementById('modalOverlay').classList.add('show');
+  };
+  window.closeModal = function() {
+    document.getElementById('modalOverlay').classList.remove('show');
+    ['newNom','newProjectId','newApiKey','newClientUrl','newComptoirUrl',
+     'newMontant','newNote','newDateDebut','newDateRenouvellement'].forEach(id => {
+      document.getElementById(id).value = '';
+    });
+    document.getElementById('newPlan').value = '';
+    document.getElementById('newStatutAbo').value = 'gratuit';
+    // Replier la section abo
+    document.getElementById('aboSection').classList.remove('open');
+    document.getElementById('aboToggle').classList.remove('open');
+  };
+  window.toggleAboSection = function() {
+    document.getElementById('aboSection').classList.toggle('open');
+    document.getElementById('aboToggle').classList.toggle('open');
+  };
+
+  window.saveClient = function() {
+    const nom = document.getElementById('newNom').value.trim();
+    const projectId = document.getElementById('newProjectId').value.trim();
+    const apiKey = document.getElementById('newApiKey').value.trim();
+    const clientUrl = document.getElementById('newClientUrl').value.trim();
+    const comptoirUrl = document.getElementById('newComptoirUrl').value.trim();
+    if (!nom || !projectId || !apiKey) { alert('Nom, Project ID et API Key sont obligatoires.'); return; }
+
+    // Champs abonnement (optionnels)
+    const plan = document.getElementById('newPlan').value;
+    const statutAbonnement = document.getElementById('newStatutAbo').value;
+    const dateDebut = document.getElementById('newDateDebut').value;
+    const dateRenouvellement = document.getElementById('newDateRenouvellement').value;
+    const montantMensuel = document.getElementById('newMontant').value;
+    const noteInterne = document.getElementById('newNote').value.trim();
+
+    const clients = getClients();
+    clients.push({
+      id: Date.now(), nom, projectId, apiKey, clientUrl, comptoirUrl,
+      addedAt: new Date().toISOString(),
+      // Abonnement
+      plan, statutAbonnement, dateDebut, dateRenouvellement,
+      montantMensuel: montantMensuel ? parseFloat(montantMensuel) : null,
+      noteInterne
+    });
+    saveClients(clients);
+    closeModal();
+    if (window.loadClients) window.loadClients();
+    showToast('✓ Client ajouté !');
+  };
+
+  window.deleteClient = function(id) {
+    if (!confirm('Supprimer ce client ?')) return;
+    const clients = getClients().filter(c => c.id !== id);
+    saveClients(clients);
+    if (window.loadClients) window.loadClients();
+    showToast('Client supprimé');
+  };
+
+  window.toggleCard = function(id) {
+    const body = document.getElementById('body-' + id);
+    body.classList.toggle('open');
+  };
+</script>
+
+<script type="module">
+  import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+  import { getFirestore, collection, query, orderBy, getDocs, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+
+  // ── Helpers (acces aux fonctions du script global) ──
+  function getClients() {
+    try { return JSON.parse(localStorage.getItem('si_clients') || '[]'); }
+    catch { return []; }
+  }
+
+  // ── Compute stats from jobs ──
+  function computeClientStats(jobs) {
+    const now = new Date();
+    const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const startOfWeek = new Date(startOfDay);
+    startOfWeek.setDate(startOfDay.getDate() - ((startOfDay.getDay() + 6) % 7));
+    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+    const start30 = new Date(startOfDay); start30.setDate(startOfDay.getDate() - 29);
+
+    let jour = { ca: 0, count: 0 };
+    let semaine = { ca: 0, count: 0 };
+    let mois = { ca: 0, count: 0 };
+    let byDay = {};
+    for (let i = 0; i < 30; i++) {
+      const d = new Date(start30); d.setDate(start30.getDate() + i);
+      byDay[d.toISOString().slice(0,10)] = 0;
+    }
+
+    jobs.forEach(job => {
+      if (job.statut !== 'imprime' || !job.createdAt) return;
+      const date = job.createdAt.toDate ? job.createdAt.toDate() : new Date(job.createdAt);
+      const ca = parseFloat(job.prix) || 0;
+      const key = date.toISOString().slice(0,10);
+      if (date >= startOfDay) { jour.ca += ca; jour.count++; }
+      if (date >= startOfWeek) { semaine.ca += ca; semaine.count++; }
+      if (date >= startOfMonth) { mois.ca += ca; mois.count++; }
+      if (date >= start30 && key in byDay) byDay[key] += ca;
+    });
+
+    return { jour, semaine, mois, byDay };
+  }
+
+  // ── Load all clients ──
+  let globalUnsubscribes = [];
+
+  window.loadClients = async function() {
+    globalUnsubscribes.forEach(u => { try { u(); } catch{} });
+    globalUnsubscribes = [];
+
+    const clients = getClients();
+    const grid = document.getElementById('clientsGrid');
+    const empty = document.getElementById('emptyClients');
+
+    document.getElementById('gClients').textContent = clients.length;
+
+    if (clients.length === 0) {
+      grid.innerHTML = '';
+      grid.appendChild(empty);
+      document.getElementById('gCaJour').textContent = '0.00 €';
+      document.getElementById('gCaMois').textContent = '0.00 €';
+      document.getElementById('gImprMois').textContent = '0';
+      return;
+    }
+
+    empty.remove();
+    grid.innerHTML = '';
+
+    // Create cards
+    clients.forEach(client => {
+      const card = document.createElement('div');
+      card.className = 'client-card';
+      card.id = 'card-' + client.id;
+      card.innerHTML = `
+        <div class="client-card-header" onclick="toggleCard('${client.id}')">
+          <div>
+            <div class="client-name">${client.nom}</div>
+            <div class="client-meta">${client.projectId}</div>
+          </div>
+          <div class="client-header-right">
+            <div>
+              <div class="client-ca-today" id="ca-today-${client.id}">—</div>
+              <div class="client-ca-label">aujourd'hui</div>
+            </div>
+            ${client.plan ? `<span class="plan-pill ${client.plan}">${client.plan.charAt(0).toUpperCase() + client.plan.slice(1)}</span>` : ''}
+            <span class="status-pill active" id="status-${client.id}">Actif</span>
+          </div>
+        </div>
+        <div class="client-card-body" id="body-${client.id}">
+          <div class="client-stats-row">
+            <div class="client-stat">
+              <div class="client-stat-label">Semaine</div>
+              <div class="client-stat-value" id="ca-week-${client.id}">—</div>
+            </div>
+            <div class="client-stat">
+              <div class="client-stat-label">Ce mois</div>
+              <div class="client-stat-value" id="ca-month-${client.id}">—</div>
+            </div>
+            <div class="client-stat">
+              <div class="client-stat-label">Impressions/mois</div>
+              <div class="client-stat-value" id="count-month-${client.id}">—</div>
+            </div>
+          </div>
+          <div class="client-chart" id="chart-${client.id}"></div>
+          <div class="client-links">
+            ${client.clientUrl ? `<a href="${client.clientUrl}" target="_blank" class="btn-link btn-link-secondary">Page client ↗</a>` : ''}
+            ${client.comptoirUrl ? `<a href="${client.comptoirUrl}" target="_blank" class="btn-link btn-link-primary">Comptoir ↗</a>` : ''}
+            <button class="btn-delete" onclick="deleteClient(${client.id})">Supprimer</button>
+          </div>
+        </div>
+      `;
+      grid.appendChild(card);
+
+      // Connect to Firebase and listen
+      try {
+        const fbConfig = {
+          apiKey: client.apiKey,
+          authDomain: client.projectId + ".firebaseapp.com",
+          projectId: client.projectId,
+        };
+        const appName = 'client-' + client.id;
+        const existing = getApps().find(a => a.name === appName);
+        const fbApp = existing || initializeApp(fbConfig, appName);
+        const db = getFirestore(fbApp);
+
+        const q = query(collection(db, "impressions"), orderBy("createdAt", "desc"));
+        const unsub = onSnapshot(q, (snapshot) => {
+          const jobs = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
+          const stats = computeClientStats(jobs);
+
+          document.getElementById('ca-today-' + client.id).textContent = stats.jour.ca.toFixed(2) + ' €';
+          document.getElementById('ca-week-' + client.id).textContent = stats.semaine.ca.toFixed(2) + ' €';
+          document.getElementById('ca-month-' + client.id).textContent = stats.mois.ca.toFixed(2) + ' €';
+          document.getElementById('count-month-' + client.id).textContent = stats.mois.count;
+
+          // Mini chart
+          const chartEl = document.getElementById('chart-' + client.id);
+          const values = Object.values(stats.byDay);
+          const maxVal = Math.max(...values, 0.01);
+          const todayKey = new Date().toISOString().slice(0,10);
+          chartEl.innerHTML = Object.entries(stats.byDay).map(([day, val]) =>
+            `<div class="client-chart-bar${day === todayKey ? ' today' : ''}" style="height:${Math.max((val/maxVal)*100, val>0?10:2)}%" title="${day}: ${val.toFixed(2)}€"></div>`
+          ).join('');
+
+          updateGlobalStats();
+        }, () => {
+          document.getElementById('status-' + client.id).textContent = 'Erreur';
+          document.getElementById('status-' + client.id).className = 'status-pill inactive';
+        });
+        globalUnsubscribes.push(unsub);
+      } catch(e) {
+        document.getElementById('status-' + client.id).textContent = 'Erreur';
+        document.getElementById('status-' + client.id).className = 'status-pill inactive';
+      }
+    });
+  }
+
+  function updateGlobalStats() {
+    const clients = getClients();
+    let totalJour = 0, totalMois = 0, totalImprMois = 0;
+
+    clients.forEach(client => {
+      const todayEl = document.getElementById('ca-today-' + client.id);
+      const monthEl = document.getElementById('ca-month-' + client.id);
+      const countEl = document.getElementById('count-month-' + client.id);
+      if (todayEl) totalJour += parseFloat(todayEl.textContent) || 0;
+      if (monthEl) totalMois += parseFloat(monthEl.textContent) || 0;
+      if (countEl) totalImprMois += parseInt(countEl.textContent) || 0;
+    });
+
+    document.getElementById('gCaJour').textContent = totalJour.toFixed(2) + ' €';
+    document.getElementById('gCaMois').textContent = totalMois.toFixed(2) + ' €';
+    document.getElementById('gImprMois').textContent = totalImprMois;
+  }
+</script>
+</body>
+</html>
