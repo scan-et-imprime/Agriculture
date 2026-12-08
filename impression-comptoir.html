@@ -148,7 +148,7 @@
 
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-  import { getFirestore, collection, orderBy, onSnapshot, doc, updateDoc, deleteDoc, getDocs, serverTimestamp, query, getDoc } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+  import { getFirestore, collection, orderBy, onSnapshot, doc, updateDoc, deleteDoc, getDocs, serverTimestamp, query, getDoc, setDoc, increment } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
   import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
   import { getStorage, ref, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-storage.js";
 
@@ -406,9 +406,30 @@
     return card;
   }
 
+  // ── Statistiques anonymes ──
+  // Les demandes sont supprimées après 24 h (RGPD). Pour garder le chiffre
+  // d'affaires, on incrémente un total par jour (stats/AAAA-MM-JJ) sans
+  // aucune donnée personnelle : ni prénom, ni fichier.
+  function dayKey(date) {
+    const p = (n) => String(n).padStart(2, '0');
+    return date.getFullYear() + '-' + p(date.getMonth() + 1) + '-' + p(date.getDate());
+  }
+  async function recordStats(job) {
+    try {
+      const date = job.createdAt && job.createdAt.toDate ? job.createdAt.toDate() : new Date();
+      await setDoc(doc(db, "stats", dayKey(date)), {
+        ca: increment(parseFloat(job.prix) || 0),
+        count: increment(1),
+        pages: increment(job.totalPages || 0)
+      }, { merge: true });
+    } catch(e) { console.error('Statistiques', e); }
+  }
+
   window.handlePrint = async (id) => {
     try {
+      const job = jobs[id];
       await updateDoc(doc(db, "impressions", id), { statut: "imprime", treatedAt: serverTimestamp() });
+      if (job && job.statut !== 'imprime') recordStats(job);
       showToast('✓ Impression lancée !');
     } catch(e) { console.error(e); }
   };

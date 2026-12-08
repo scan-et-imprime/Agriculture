@@ -43,6 +43,18 @@ service cloud.firestore {
       allow read, update, delete: if isStaff();
     }
 
+    // Totaux par jour (stats/AAAA-MM-JJ), sans donnée personnelle : écrits par le comptoir
+    // à chaque impression, lus par le comptoir et l'opérateur. Jamais supprimés.
+    match /stats/{day} {
+      allow read: if isStaff();
+      allow create, update: if isStaff()
+        && request.resource.data.keys().hasOnly(['ca', 'count', 'pages'])
+        && request.resource.data.ca is number
+        && request.resource.data.count is int
+        && request.resource.data.pages is int;
+      allow delete: if false;
+    }
+
     // Rôles : chacun peut lire uniquement son propre document ; écriture via la console seulement
     match /staff/{uid} {
       allow read: if signedIn() && request.auth.uid == uid;

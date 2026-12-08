@@ -12,6 +12,7 @@ migration depuis l'ancienne version.
 | Fichiers des clients | Firebase Storage privé, dossier `uploads/`. Seuls les comptes du commerce les lisent et les suppriment. PDF et images uniquement, 50 Mo max. |
 | Comptoir | Compte Firebase e-mail + mot de passe, avec un document `staff/{uid}`. La tablette reste connectée jusqu'à « Déconnexion ». |
 | Dashboard | Compte opérateur e-mail + mot de passe, avec `staff/{uid}` et `role: "operateur"` dans **chaque** projet. |
+| Statistiques | Collection `stats/AAAA-MM-JJ` (CA, nombre, pages, sans donnée personnelle) : écrite par le comptoir, lue par le comptoir et l'opérateur, jamais supprimée. |
 | Règles | `firestore.rules` et `storage.rules`, testées par `tests/rules.test.mjs`. |
 
 Plus aucun mot de passe, PIN ou clé ImgBB/Uploadcare n'est dans le code. La clé `AIza…` de la

@@ -1,6 +1,6 @@
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
 import { readFileSync } from 'fs';
-import { doc, setDoc, getDoc, getDocs, collection, updateDoc, deleteDoc, serverTimestamp, Timestamp } from 'firebase/firestore';
+import { doc, setDoc, getDoc, getDocs, collection, updateDoc, deleteDoc, serverTimestamp, Timestamp, increment } from 'firebase/firestore';
 import { ref, uploadBytes, getBytes, deleteObject } from 'firebase/storage';
 // Lancer depuis tests/ : npm install puis npm test (Java requis pour les émulateurs)
 const R = process.argv[2] || '..';
@@ -43,6 +43,15 @@ await t('comptoir ne lit pas commerces', assertFails(getDocs(collection(staff.fi
 await t('opérateur lit les demandes', assertSucceeds(getDocs(collection(op.firestore(), 'impressions'))));
 await t('opérateur lit/écrit commerces', assertSucceeds(setDoc(doc(op.firestore(), 'commerces/2'), { nom: 'y' })));
 await t('comptoir supprime', assertSucceeds(deleteDoc(doc(staff.firestore(), 'impressions/j1'))));
+// Statistiques par jour
+const inc = (o) => setDoc(doc(o.firestore(), 'stats/2026-12-08'), { ca: increment(0.8), count: increment(1), pages: increment(2) }, { merge: true });
+await t('comptoir incrémente les stats', assertSucceeds(inc(staff)));
+await t('comptoir incrémente encore (mise à jour)', assertSucceeds(inc(staff)));
+await t('opérateur lit les stats', assertSucceeds(getDocs(collection(op.firestore(), 'stats'))));
+await t('anon ne lit pas les stats', assertFails(getDocs(collection(af, 'stats'))));
+await t('anon ne gonfle pas les stats', assertFails(inc(anon)));
+await t('comptoir ne met pas de donnée perso dans stats', assertFails(setDoc(doc(staff.firestore(), 'stats/2026-12-09'), { ca: 1, count: 1, pages: 1, prenom: 'Marie' })));
+await t('comptoir ne supprime pas les stats', assertFails(deleteDoc(doc(staff.firestore(), 'stats/2026-12-08'))));
 // Storage
 const pdf = new Uint8Array([37, 80, 68, 70]);
 const as = anon.storage();
