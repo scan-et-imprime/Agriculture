@@ -521,6 +521,7 @@
 <script type="module">
   import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
   import { getFirestore, collection, query, orderBy, getDocs, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+  import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 
   // ── Helpers (acces aux fonctions du script global) ──
   function getClients() {
@@ -643,6 +644,13 @@
         const fbApp = existing || initializeApp(fbConfig, appName);
         const db = getFirestore(fbApp);
 
+        const showError = () => {
+          document.getElementById('status-' + client.id).textContent = 'Erreur';
+          document.getElementById('status-' + client.id).className = 'status-pill inactive';
+        };
+
+        // Les règles Firestore exigent une connexion (comme au comptoir)
+        signInAnonymously(getAuth(fbApp)).then(() => {
         const q = query(collection(db, "impressions"), orderBy("createdAt", "desc"));
         const unsub = onSnapshot(q, (snapshot) => {
           const jobs = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
@@ -663,11 +671,9 @@
           ).join('');
 
           updateGlobalStats();
-        }, () => {
-          document.getElementById('status-' + client.id).textContent = 'Erreur';
-          document.getElementById('status-' + client.id).className = 'status-pill inactive';
-        });
+        }, showError);
         globalUnsubscribes.push(unsub);
+        }).catch(showError);
       } catch(e) {
         document.getElementById('status-' + client.id).textContent = 'Erreur';
         document.getElementById('status-' + client.id).className = 'status-pill inactive';
