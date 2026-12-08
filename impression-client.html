@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Impression — L'Agriculture</title>
+  <title>Scan &amp; Imprime — L'Agriculture</title>
   <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet" />
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -12,6 +12,7 @@
     header { padding: 3rem 2rem 2rem; text-align: center; border-bottom: 1px solid var(--border); background: var(--white); }
     .site-label { font-weight: 500; font-size: 0.7rem; letter-spacing: 0.2em; text-transform: uppercase; color: var(--grey); margin-bottom: 0.6rem; }
     header h1 { font-family: 'DM Serif Display', serif; font-size: clamp(1.8rem, 5vw, 2.8rem); font-weight: 400; letter-spacing: -0.02em; line-height: 1.1; }
+    header .shop-name { margin-top: 0.4rem; font-size: 0.9rem; font-weight: 500; color: var(--accent); }
     header p { margin-top: 0.8rem; font-size: 0.95rem; color: var(--grey); max-width: 380px; margin-left: auto; margin-right: auto; line-height: 1.6; }
     .tarifs { display: flex; justify-content: center; gap: 1px; margin: 2.5rem auto 0; max-width: 360px; background: var(--border); border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
     .tarif { flex: 1; background: var(--white); padding: 1rem 1.2rem; text-align: center; }
@@ -38,19 +39,16 @@
     .file-drop-text { font-size: 0.85rem; color: var(--grey); line-height: 1.5; }
     .file-drop-text strong { color: var(--black); font-weight: 500; }
     .formats { margin-top: 0.5rem; font-size: 0.72rem; color: var(--grey); }
-
-    /* File list */
     .file-list { margin-top: 0.8rem; display: flex; flex-direction: column; gap: 0.4rem; }
     .file-item { display: flex; align-items: center; justify-content: space-between; background: var(--light); border: 1px solid var(--border); border-radius: 5px; padding: 0.5rem 0.8rem; font-size: 0.8rem; }
     .file-item-name { color: var(--black); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 70%; }
     .file-item-pages { color: var(--grey); font-size: 0.72rem; }
     .file-item-remove { color: var(--grey); cursor: pointer; font-size: 1rem; padding: 0 0.2rem; flex-shrink: 0; }
     .file-item-remove:hover { color: #c0392b; }
-
-    /* Page summary */
+    .btn-add-more { display: block; width: 100%; margin-top: 0.7rem; padding: 0.65rem 1rem; border: 1.5px dashed var(--border); border-radius: 5px; background: var(--light); color: var(--accent); font-family: 'DM Sans', sans-serif; font-size: 0.85rem; font-weight: 500; cursor: pointer; transition: border-color 0.2s, background 0.2s; }
+    .btn-add-more:hover { border-color: var(--accent); background: #f0f5ef; }
     .page-summary { margin-top: 1rem; padding: 0.8rem 1rem; background: #eef4ed; border-radius: 5px; font-size: 0.85rem; color: var(--accent); display: none; }
     .page-summary strong { font-weight: 500; }
-
     .submit-btn { width: 100%; padding: 0.9rem; background: var(--black); color: var(--white); border: none; border-radius: 5px; font-family: 'DM Sans', sans-serif; font-size: 0.9rem; font-weight: 500; letter-spacing: 0.05em; cursor: pointer; transition: background 0.2s, transform 0.1s; margin-top: 0.5rem; }
     .submit-btn:hover { background: var(--accent); }
     .submit-btn:active { transform: scale(0.99); }
@@ -75,8 +73,9 @@
 <body>
 
 <header>
-  <p class="site-label">L'Agriculture</p>
+  <p class="site-label">Scan &amp; Imprime</p>
   <h1>Service d'impression</h1>
+  <p class="shop-name">chez L'Agriculture</p>
   <p>Déposez vos documents, nous les imprimons pour vous.</p>
   <div class="tarifs">
     <div class="tarif">
@@ -127,10 +126,11 @@
       <div class="file-drop" id="fileDrop">
         <input type="file" id="fileInput" accept=".pdf,.jpg,.jpeg,.png" multiple />
         <span class="file-icon">📄</span>
-        <div class="file-drop-text"><strong>Appuyez pour choisir un ou plusieurs fichiers</strong><br>ou glissez-déposez ici</div>
+        <div class="file-drop-text"><strong>Touchez ici pour ajouter vos fichiers</strong><br>Un par un ou plusieurs à la fois<br>ou glissez-déposez ici</div>
       </div>
       <div class="formats">Formats acceptés : PDF, JPG, PNG — sélection multiple possible</div>
       <div class="file-list" id="fileList"></div>
+      <button type="button" class="btn-add-more" id="addMoreBtn" style="display:none;">+ Ajouter d'autres fichiers</button>
       <div class="page-summary" id="pageSummary"></div>
     </div>
     <div class="progress-bar" id="progressBar"><div class="progress-fill" id="progressFill"></div></div>
@@ -159,7 +159,7 @@
   </div>
 </main>
 
-<footer>L'Agriculture &nbsp;·&nbsp; Service impression</footer>
+<footer>Scan &amp; Imprime &nbsp;·&nbsp; L'Agriculture</footer>
 
 <!-- PDF.js pour compter les pages -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -191,6 +191,7 @@
   const fileInput    = document.getElementById('fileInput');
   const fileDrop     = document.getElementById('fileDrop');
   const fileList     = document.getElementById('fileList');
+  const addMoreBtn   = document.getElementById('addMoreBtn');
   const pageSummary  = document.getElementById('pageSummary');
   const submitBtn    = document.getElementById('submitBtn');
   const formCard     = document.getElementById('formCard');
@@ -262,6 +263,10 @@
       pageSummary.style.display = 'none';
       submitBtn.disabled = true;
     }
+
+    // Zone de dépôt vs bouton "ajouter d'autres fichiers"
+    fileDrop.style.display = selectedFiles.length > 0 ? 'none' : 'block';
+    addMoreBtn.style.display = selectedFiles.length > 0 ? 'block' : 'none';
   }
 
   // Mettre à jour le prix si le type change
@@ -269,6 +274,7 @@
 
   // ── Événements fichiers ──
   fileInput.addEventListener('change', () => addFiles(Array.from(fileInput.files)));
+  addMoreBtn.addEventListener('click', () => fileInput.click());
   fileDrop.addEventListener('dragover', (e) => { e.preventDefault(); fileDrop.classList.add('dragover'); });
   fileDrop.addEventListener('dragleave', () => fileDrop.classList.remove('dragover'));
   fileDrop.addEventListener('drop', (e) => {
@@ -305,16 +311,6 @@
         xhr.onerror = () => reject(new Error('Erreur réseau'));
         xhr.send(formData);
       };
-      reader.onerror = () => reject(new Error('Erreur lecture fichier'));
-      reader.readAsDataURL(file);
-    });
-  }
-
-  // Lit un fichier en base64
-  function readFileAsBase64(file) {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result.split(',')[1]);
       reader.onerror = () => reject(new Error('Erreur lecture fichier'));
       reader.readAsDataURL(file);
     });
