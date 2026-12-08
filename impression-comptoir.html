@@ -154,7 +154,7 @@
   <div class="modal-overlay" id="modalOverlay">
     <div class="modal">
       <h2>Nouvelle journée</h2>
-      <p>Toutes les demandes du jour seront <strong>supprimées définitivement</strong>, ainsi que les fichiers associés. Cette action est irréversible.</p>
+      <p>Toutes les demandes du jour seront <strong>supprimées définitivement</strong>, Cette action est irréversible. Les fichiers des clients sont de toute façon supprimés automatiquement 24 heures après leur envoi.</p>
       <div class="modal-actions">
         <button class="modal-cancel" id="modalCancel">Annuler</button>
         <button class="modal-confirm" id="modalConfirm">Confirmer</button>
@@ -262,6 +262,8 @@
         pinScreen.classList.add('hidden');
         appEl.classList.add('visible');
         startListening();
+        purgeExpiredJobs();
+        setInterval(purgeExpiredJobs, 60 * 60 * 1000); // toutes les heures
       } else {
         shakeError();
       }
@@ -423,14 +425,28 @@
     } catch(e) { console.error(e); }
   };
 
+  // ── Purge automatique (RGPD) ──
+  // Les fichiers expirent d'eux-mêmes chez ImgBB et Uploadcare après 24 h.
+  // Ici on supprime aussi les demandes Firestore (prénom, liens) de plus de 24 h.
+  const RETENTION_MS = 24 * 60 * 60 * 1000;
+  async function purgeExpiredJobs() {
+    try {
+      const snapshot = await getDocs(collection(db, "impressions"));
+      const now = Date.now();
+      for (const docSnap of snapshot.docs) {
+        const data = docSnap.data();
+        const expireAt = data.expireAt ? data.expireAt.toMillis()
+          : (data.createdAt ? data.createdAt.toMillis() + RETENTION_MS : null);
+        if (expireAt !== null && expireAt <= now) {
+          await deleteDoc(doc(db, "impressions", docSnap.id));
+        }
+      }
+    } catch(e) { console.error('Purge automatique', e); }
+  }
+
   // ── Nouvelle journée ──
   btnNewDay.addEventListener('click', () => modalOverlay.classList.add('show'));
   modalCancel.addEventListener('click', () => modalOverlay.classList.remove('show'));
-
-  async function deleteImgBBFile(deleteURL) {
-    if (!deleteURL) return;
-    try { await fetch(deleteURL); } catch(e) {}
-  }
 
   modalConfirm.addEventListener('click', async () => {
     modalOverlay.classList.remove('show');
@@ -439,13 +455,6 @@
       const snapshot = await getDocs(collection(db, "impressions"));
       let count = 0;
       for (const docSnap of snapshot.docs) {
-        const data = docSnap.data();
-        if (!data.files_deleted) {
-          const fichiers = data.fichiers || [];
-          for (const f of fichiers) {
-            if (f.deleteURL) await deleteImgBBFile(f.deleteURL);
-          }
-        }
         await deleteDoc(doc(db, "impressions", docSnap.id));
         count++;
       }

@@ -57,6 +57,10 @@
     .payment-notice strong { color: #3d3000; font-weight: 500; }
     .note { margin-top: 1.8rem; padding: 1rem 1.2rem; background: var(--white); border: 1px solid var(--border); border-radius: 6px; font-size: 0.8rem; color: var(--grey); line-height: 1.6; opacity: 0; animation: fadeUp 0.4s ease 0.5s forwards; }
     .note strong { color: var(--black); font-weight: 500; }
+    .note details { margin-top: 0.6rem; }
+    .note summary { cursor: pointer; color: var(--accent); font-weight: 500; }
+    .note ul { margin: 0.5rem 0 0 1.1rem; }
+    .note li { margin-bottom: 0.3rem; }
     .success-screen { display: none; text-align: center; padding: 3rem 1rem; }
     .success-screen.show { display: block; animation: fadeUp 0.4s ease forwards; }
     .checkmark { width: 56px; height: 56px; border-radius: 50%; background: #eef4ed; display: flex; align-items: center; justify-content: center; margin: 0 auto 1.5rem; font-size: 1.4rem; }
@@ -155,7 +159,18 @@
   </div>
 
   <div class="note">
-    <strong>Confidentialité</strong> — Vos fichiers sont utilisés uniquement pour l'impression et ne sont pas conservés. Seuls les formats PDF et image sont acceptés.
+    <strong>Confidentialité</strong> — Vos fichiers servent uniquement à l'impression et sont <strong>supprimés automatiquement sous 24 heures</strong>. Seuls les formats PDF et image sont acceptés.
+    <details>
+      <summary>Protection de vos données (RGPD)</summary>
+      <ul>
+        <li><strong>Responsable du traitement :</strong> L'Agriculture — <!-- À COMPLÉTER : adresse et e-mail de contact du commerce -->[adresse et e-mail du commerce].</li>
+        <li><strong>Données collectées :</strong> votre prénom, les fichiers envoyés, le type d'impression et le prix.</li>
+        <li><strong>Finalité et base légale :</strong> imprimer vos documents à votre demande (exécution du service demandé). Aucune autre utilisation, aucune revente, aucune prospection.</li>
+        <li><strong>Durée de conservation :</strong> 24 heures maximum. Les fichiers et la demande sont supprimés automatiquement, et au plus tard à la clôture de la journée par le commerce.</li>
+        <li><strong>Prestataires techniques :</strong> Google Firebase (gestion des demandes), Uploadcare (fichiers PDF) et ImgBB (images). Certains peuvent traiter les données hors de l'Union européenne, avec les garanties prévues par le RGPD.</li>
+        <li><strong>Vos droits :</strong> accès, rectification, effacement et opposition, en vous adressant au comptoir ou au contact ci-dessus. Vous pouvez aussi saisir la CNIL (cnil.fr).</li>
+      </ul>
+    </details>
   </div>
 </main>
 
@@ -171,7 +186,7 @@
 
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-  import { getFirestore, collection, addDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+  import { getFirestore, collection, addDoc, serverTimestamp, Timestamp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 
   const firebaseConfig = {
     apiKey: "AIzaSyAQiTjxoiZ9z3hUZXQcvOcnvgZs88qhkPs",
@@ -184,6 +199,8 @@
 
   const IMGBB_API_KEY = "cd2eb3a46f81b6a1f5f241c97d21a0c3";
   const PRIX = { nb: 0.40, couleur: 0.90 };
+  // Durée de conservation des fichiers et des demandes (24 h)
+  const RETENTION_SECONDS = 24 * 60 * 60;
 
   const app = initializeApp(firebaseConfig);
   const db = getFirestore(app);
@@ -297,7 +314,8 @@
         formData.append('name', file.name);
 
         const xhr = new XMLHttpRequest();
-        xhr.open('POST', 'https://api.imgbb.com/1/upload?key=' + IMGBB_API_KEY);
+        // expiration : ImgBB supprime l'image automatiquement après ce délai (secondes)
+        xhr.open('POST', 'https://api.imgbb.com/1/upload?key=' + IMGBB_API_KEY + '&expiration=' + RETENTION_SECONDS);
         xhr.upload.onprogress = (e) => {
           if (e.lengthComputable && onProgress) onProgress(e.loaded / e.total);
         };
@@ -317,11 +335,13 @@
   }
 
   // Upload PDF → Uploadcare (sans compression, qualité préservée, taille illimitée)
+  // UPLOADCARE_STORE = 0 : le fichier n'est jamais stocké durablement,
+  // Uploadcare le supprime automatiquement 24 h après l'envoi.
   function uploadToUploadcare(file, onProgress) {
     return new Promise((resolve, reject) => {
       const formData = new FormData();
       formData.append('UPLOADCARE_PUB_KEY', '5e604eed62404acc8459');
-      formData.append('UPLOADCARE_STORE', '1');
+      formData.append('UPLOADCARE_STORE', '0');
       formData.append('file', file);
 
       const xhr = new XMLHttpRequest();
@@ -392,7 +412,10 @@
         totalPages,
         prix: parseFloat(prix),
         statut: "en_attente",
-        createdAt: serverTimestamp()
+        createdAt: serverTimestamp(),
+        // Date d'expiration : utilisée par la purge automatique du comptoir
+        // et par une règle TTL Firestore (champ "expireAt").
+        expireAt: Timestamp.fromMillis(Date.now() + RETENTION_SECONDS * 1000)
       });
 
       formCard.style.display = 'none';
