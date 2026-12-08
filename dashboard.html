@@ -370,12 +370,26 @@
   // ── Auth simple (hors module, toujours disponible) ──
   const DASHBOARD_PASSWORD = "scanimprime2024";
 
+  // Session mémorisée 12 h dans ce navigateur (évite de se reconnecter à chaque F5)
+  const SESSION_KEY = 'si_session_until';
+  const SESSION_DURATION_MS = 12 * 60 * 60 * 1000;
+
+  function showApp() {
+    document.getElementById('loginScreen').classList.add('hidden');
+    document.getElementById('app').classList.add('visible');
+    if (window.loadClients) window.loadClients();
+  }
+
+  function hasValidSession() {
+    const until = parseInt(localStorage.getItem(SESSION_KEY) || '0', 10);
+    return until > Date.now();
+  }
+
   window.doLogin = function() {
     const pwd = document.getElementById('loginInput').value;
     if (pwd === DASHBOARD_PASSWORD) {
-      document.getElementById('loginScreen').classList.add('hidden');
-      document.getElementById('app').classList.add('visible');
-      if (window.loadClients) window.loadClients();
+      localStorage.setItem(SESSION_KEY, String(Date.now() + SESSION_DURATION_MS));
+      showApp();
     } else {
       document.getElementById('loginError').style.display = 'block';
     }
@@ -386,6 +400,7 @@
   });
 
   window.doLogout = function() {
+    localStorage.removeItem(SESSION_KEY);
     document.getElementById('loginScreen').classList.remove('hidden');
     document.getElementById('app').classList.remove('visible');
     document.getElementById('loginInput').value = '';
@@ -516,6 +531,9 @@
     const body = document.getElementById('body-' + id);
     body.classList.toggle('open');
   };
+
+  // Session encore valide : on saute l'écran de connexion
+  if (hasValidSession()) showApp();
 </script>
 
 <script type="module">
@@ -698,6 +716,9 @@
     document.getElementById('gCaMois').textContent = totalMois.toFixed(2) + ' €';
     document.getElementById('gImprMois').textContent = totalImprMois;
   }
+
+  // Session déjà ouverte (F5) : charger les commerces
+  if (document.getElementById('app').classList.contains('visible')) window.loadClients();
 </script>
 </body>
 </html>
