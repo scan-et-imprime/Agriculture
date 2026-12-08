@@ -10,22 +10,18 @@
     :root { --black: #111110; --grey: #6b6b67; --light: #f5f4f0; --border: #e2e1dc; --accent: #2d5a27; --white: #ffffff; --red: #c0392b; }
     body { font-family: 'DM Sans', sans-serif; font-weight: 300; background: var(--light); color: var(--black); min-height: 100vh; }
 
-    /* ── Écran PIN ── */
+    /* ── Écran de connexion ── */
     .pin-screen { position: fixed; inset: 0; background: var(--black); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 200; padding: 2rem; }
     .pin-screen.hidden { display: none; }
     .pin-logo { font-family: 'DM Serif Display', serif; font-size: 1.4rem; color: var(--white); margin-bottom: 0.4rem; }
     .pin-sub { font-size: 0.7rem; letter-spacing: 0.2em; text-transform: uppercase; color: #666; margin-bottom: 2.5rem; }
-    .pin-label { font-size: 0.75rem; letter-spacing: 0.15em; text-transform: uppercase; color: #888; margin-bottom: 1rem; }
-    .pin-dots { display: flex; gap: 0.8rem; margin-bottom: 2rem; }
-    .pin-dot { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #444; background: transparent; transition: background 0.15s, border-color 0.15s; }
-    .pin-dot.filled { background: var(--white); border-color: var(--white); }
-    .pin-dot.error { background: var(--red); border-color: var(--red); }
-    .pin-keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.8rem; max-width: 240px; width: 100%; }
-    .pin-key { background: #1a1a1a; border: none; border-radius: 8px; color: var(--white); font-family: 'DM Serif Display', serif; font-size: 1.4rem; padding: 1rem; cursor: pointer; transition: background 0.15s, transform 0.1s; text-align: center; }
-    .pin-key:hover { background: #2a2a2a; }
-    .pin-key:active { transform: scale(0.95); background: #333; }
-    .pin-key.delete { font-family: 'DM Sans', sans-serif; font-size: 1rem; color: #888; }
-    .pin-key.empty { background: transparent; cursor: default; }
+    .login-form { display: flex; flex-direction: column; gap: 0.8rem; width: 100%; max-width: 280px; }
+    .login-field { background: #1a1a1a; border: 1px solid #333; border-radius: 8px; color: var(--white); font-family: 'DM Sans', sans-serif; font-size: 1rem; padding: 0.85rem 1rem; outline: none; }
+    .login-field:focus { border-color: #888; }
+    .login-submit { background: var(--white); color: var(--black); border: none; border-radius: 8px; font-family: 'DM Sans', sans-serif; font-size: 0.95rem; font-weight: 500; padding: 0.9rem; cursor: pointer; }
+    .login-submit:disabled { opacity: 0.5; cursor: default; }
+    .btn-logout { background: transparent; border: 1px solid #444; color: #aaa; border-radius: 6px; padding: 0.35rem 0.7rem; font-family: 'DM Sans', sans-serif; font-size: 0.7rem; font-weight: 500; cursor: pointer; letter-spacing: 0.05em; }
+    .btn-logout:hover { border-color: #888; color: var(--white); }
     .pin-error { font-size: 0.8rem; color: var(--red); margin-top: 1rem; opacity: 0; transition: opacity 0.3s; }
     .pin-error.show { opacity: 1; }
 
@@ -98,32 +94,16 @@
 </head>
 <body>
 
-<!-- ── Écran PIN ── -->
+<!-- ── Écran de connexion ── -->
 <div class="pin-screen" id="pinScreen">
   <div class="pin-logo">Scan &amp; Imprime</div>
   <div class="pin-sub">Comptoir L'Agriculture — Accès restreint</div>
-  <div class="pin-label">Code d'accès</div>
-  <div class="pin-dots" id="pinDots">
-    <div class="pin-dot" id="dot0"></div>
-    <div class="pin-dot" id="dot1"></div>
-    <div class="pin-dot" id="dot2"></div>
-    <div class="pin-dot" id="dot3"></div>
-  </div>
-  <div class="pin-keypad">
-    <button class="pin-key" data-key="1">1</button>
-    <button class="pin-key" data-key="2">2</button>
-    <button class="pin-key" data-key="3">3</button>
-    <button class="pin-key" data-key="4">4</button>
-    <button class="pin-key" data-key="5">5</button>
-    <button class="pin-key" data-key="6">6</button>
-    <button class="pin-key" data-key="7">7</button>
-    <button class="pin-key" data-key="8">8</button>
-    <button class="pin-key" data-key="9">9</button>
-    <button class="pin-key empty"></button>
-    <button class="pin-key" data-key="0">0</button>
-    <button class="pin-key delete" id="pinDelete">⌫</button>
-  </div>
-  <div class="pin-error" id="pinError">Code incorrect — réessayez</div>
+  <form class="login-form" id="loginForm" autocomplete="on">
+    <input class="login-field" type="email" id="loginEmail" placeholder="E-mail du comptoir" autocomplete="username" required />
+    <input class="login-field" type="password" id="loginPassword" placeholder="Mot de passe" autocomplete="current-password" required />
+    <button class="login-submit" type="submit" id="loginSubmit">Se connecter</button>
+  </form>
+  <div class="pin-error" id="pinError">E-mail ou mot de passe incorrect</div>
 </div>
 
 <!-- ── Application principale ── -->
@@ -135,6 +115,7 @@
     </div>
     <div class="header-right">
       <button class="btn-new-day" id="btnNewDay">Nouvelle journée</button>
+      <button class="btn-logout" id="btnLogout">Déconnexion</button>
       <div class="badge zero" id="badge">0</div>
     </div>
   </header>
@@ -154,7 +135,7 @@
   <div class="modal-overlay" id="modalOverlay">
     <div class="modal">
       <h2>Nouvelle journée</h2>
-      <p>Toutes les demandes du jour seront <strong>supprimées définitivement</strong>, Cette action est irréversible. Les fichiers des clients sont de toute façon supprimés automatiquement 24 heures après leur envoi.</p>
+      <p>Toutes les demandes du jour seront <strong>supprimées définitivement</strong>, ainsi que les fichiers associés. Cette action est irréversible. Sans cela, les fichiers des clients sont de toute façon supprimés automatiquement 24 heures après leur envoi.</p>
       <div class="modal-actions">
         <button class="modal-cancel" id="modalCancel">Annuler</button>
         <button class="modal-confirm" id="modalConfirm">Confirmer</button>
@@ -168,7 +149,8 @@
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
   import { getFirestore, collection, orderBy, onSnapshot, doc, updateDoc, deleteDoc, getDocs, serverTimestamp, query, getDoc } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
-  import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+  import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+  import { getStorage, ref, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-storage.js";
 
   const firebaseConfig = {
     apiKey: "AIzaSyAQiTjxoiZ9z3hUZXQcvOcnvgZs88qhkPs",
@@ -179,11 +161,10 @@
     appId: "1:324321609420:web:2e6508afbc1b5774642469"
   };
 
-  const IMGBB_API_KEY = "cd2eb3a46f81b6a1f5f241c97d21a0c3";
-
   const app  = initializeApp(firebaseConfig);
   const db   = getFirestore(app);
   const auth = getAuth(app);
+  const storage = getStorage(app);
 
   // ── Éléments ──
   const pinScreen   = document.getElementById('pinScreen');
@@ -200,7 +181,7 @@
 
   let jobs = {};
   let isFirst = true;
-  let pinValue = '';
+  let purgeTimer = null;
   let firestoreUnsubscribe = null;
 
   // ── Toast ──
@@ -229,66 +210,88 @@
     return ts.toDate().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
   }
 
-  // ── PIN ──
-  function updateDots() {
-    for (let i = 0; i < 4; i++) {
-      const dot = document.getElementById('dot' + i);
-      dot.classList.toggle('filled', i < pinValue.length);
-      dot.classList.remove('error');
-    }
+  // ── Échappement HTML (prénom et noms de fichiers viennent des clients) ──
+  function esc(str) {
+    return String(str ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   }
 
-  function shakeError() {
-    for (let i = 0; i < 4; i++) {
-      document.getElementById('dot' + i).classList.add('error');
-    }
+  // ── Connexion (Firebase Auth e-mail + mot de passe) ──
+  // Le compte doit avoir un document staff/{uid} dans Firestore (voir SECURITE.md).
+  // La session reste ouverte sur cet appareil jusqu'à la déconnexion.
+  const loginForm = document.getElementById('loginForm');
+  const loginSubmit = document.getElementById('loginSubmit');
+
+  function showLoginError(msg) {
+    pinError.textContent = msg;
     pinError.classList.add('show');
-    setTimeout(() => {
-      pinValue = '';
-      updateDots();
-      pinError.classList.remove('show');
-    }, 1200);
+    setTimeout(() => pinError.classList.remove('show'), 3000);
   }
 
-  async function verifyPin(enteredPin) {
+  loginForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    loginSubmit.disabled = true;
     try {
-      // S'authentifie anonymement pour lire Firebase
-      await signInAnonymously(auth);
-      const configDoc = await getDoc(doc(db, "config", "auth"));
-      if (!configDoc.exists()) { shakeError(); return; }
-      const correctPin = configDoc.data().pin;
-      if (enteredPin === String(correctPin)) {
-        // Accès accordé
-        pinScreen.classList.add('hidden');
-        appEl.classList.add('visible');
-        startListening();
-        purgeExpiredJobs();
-        setInterval(purgeExpiredJobs, 60 * 60 * 1000); // toutes les heures
-      } else {
-        shakeError();
-      }
-    } catch(e) {
+      await signInWithEmailAndPassword(auth,
+        document.getElementById('loginEmail').value.trim(),
+        document.getElementById('loginPassword').value);
+    } catch (err) {
+      console.error(err);
+      showLoginError('E-mail ou mot de passe incorrect');
+    } finally {
+      loginSubmit.disabled = false;
+      document.getElementById('loginPassword').value = '';
+    }
+  });
+
+  document.getElementById('btnLogout').addEventListener('click', () => signOut(auth));
+
+  function stopApp() {
+    if (firestoreUnsubscribe) { firestoreUnsubscribe(); firestoreUnsubscribe = null; }
+    if (purgeTimer) { clearInterval(purgeTimer); purgeTimer = null; }
+    jobs = {}; isFirst = true;
+    appEl.classList.remove('visible');
+    pinScreen.classList.remove('hidden');
+  }
+
+  onAuthStateChanged(auth, async (user) => {
+    if (!user || user.isAnonymous) { stopApp(); return; }
+    try {
+      const staff = await getDoc(doc(db, "staff", user.uid));
+      if (!staff.exists()) throw new Error('not-staff');
+    } catch (e) {
       console.error(e);
-      shakeError();
+      showLoginError("Ce compte n'a pas accès au comptoir");
+      await signOut(auth);
+      return;
+    }
+    pinScreen.classList.add('hidden');
+    appEl.classList.add('visible');
+    startListening();
+    purgeExpiredJobs();
+    purgeTimer = setInterval(purgeExpiredJobs, 60 * 60 * 1000); // toutes les heures
+  });
+
+  // Ouvre un fichier client : lien temporaire demandé à Firebase Storage
+  window.openFile = async (path) => {
+    const win = window.open('', '_blank');
+    try {
+      const url = await getDownloadURL(ref(storage, path));
+      if (win) win.location.href = url; else window.location.href = url;
+    } catch (e) {
+      console.error(e);
+      if (win) win.close();
+      showToast('✗ Fichier introuvable (déjà supprimé ?)');
+    }
+  };
+
+  // Supprime les fichiers Storage d'une demande (ignore ceux déjà supprimés)
+  async function deleteJobFiles(data) {
+    for (const f of (data.fichiers || [])) {
+      if (!f.storagePath) continue;
+      try { await deleteObject(ref(storage, f.storagePath)); }
+      catch (e) { if (e.code !== 'storage/object-not-found') console.error(e); }
     }
   }
-
-  // Clavier PIN
-  document.querySelectorAll('.pin-key[data-key]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      if (pinValue.length >= 4) return;
-      pinValue += btn.dataset.key;
-      updateDots();
-      if (pinValue.length === 4) {
-        setTimeout(() => verifyPin(pinValue), 150);
-      }
-    });
-  });
-
-  document.getElementById('pinDelete').addEventListener('click', () => {
-    pinValue = pinValue.slice(0, -1);
-    updateDots();
-  });
 
   // ── Firestore listener ──
   function startListening() {
@@ -358,19 +361,24 @@
 
     const fichiers = job.fichiers || (job.fileURL ? [{ fileName: job.fileName, fileURL: job.fileURL, pages: job.totalPages || 1 }] : []);
     const totalPages = job.totalPages || fichiers.reduce((s, f) => s + (f.pages || 1), 0);
-    const prix = job.prix || (totalPages * (job.type === 'couleur' ? 0.90 : 0.40));
+    const prix = Number(job.prix) || (totalPages * (job.type === 'couleur' ? 0.90 : 0.40));
     const deleted = job.files_deleted;
 
-    const filesHTML = fichiers.map(f => `
+    const filesHTML = fichiers.map(f => {
+      const link = f.storagePath
+        ? `<a href="#" data-path="${esc(f.storagePath)}" onclick="openFile(this.dataset.path); return false;">📎 ${esc(f.fileName)}</a>`
+        : `<a href="${esc(f.fileURL)}" target="_blank" rel="noopener">📎 ${esc(f.fileName)}</a>`;
+      return `
       <div class="job-file${deleted ? ' deleted' : ''}">
-        <a href="${f.fileURL}" target="_blank">📎 ${f.fileName}</a>
-        <span class="job-file-pages">${f.pages || 1} p.</span>
+        ${link}
+        <span class="job-file-pages">${esc(f.pages || 1)} p.</span>
       </div>
-    `).join('');
+    `;
+    }).join('');
 
     card.innerHTML = `
       <div class="job-header">
-        <span class="job-prenom">${job.prenom}</span>
+        <span class="job-prenom">${esc(job.prenom)}</span>
         <span class="job-time">${formatTime(job.createdAt)}</span>
       </div>
       <div class="job-body">
@@ -426,8 +434,9 @@
   };
 
   // ── Purge automatique (RGPD) ──
-  // Les fichiers expirent d'eux-mêmes chez ImgBB et Uploadcare après 24 h.
-  // Ici on supprime aussi les demandes Firestore (prénom, liens) de plus de 24 h.
+  // Supprime les demandes Firestore (prénom, liens) de plus de 24 h et leurs fichiers Storage.
+  // Filets de sécurité si le comptoir reste fermé : règle TTL Firestore sur "expireAt"
+  // et règle de cycle de vie du bucket (voir SECURITE.md).
   const RETENTION_MS = 24 * 60 * 60 * 1000;
   async function purgeExpiredJobs() {
     try {
@@ -438,6 +447,7 @@
         const expireAt = data.expireAt ? data.expireAt.toMillis()
           : (data.createdAt ? data.createdAt.toMillis() + RETENTION_MS : null);
         if (expireAt !== null && expireAt <= now) {
+          await deleteJobFiles(data);
           await deleteDoc(doc(db, "impressions", docSnap.id));
         }
       }
@@ -455,6 +465,7 @@
       const snapshot = await getDocs(collection(db, "impressions"));
       let count = 0;
       for (const docSnap of snapshot.docs) {
+        await deleteJobFiles(docSnap.data());
         await deleteDoc(doc(db, "impressions", docSnap.id));
         count++;
       }

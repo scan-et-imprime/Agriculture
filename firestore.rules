@@ -1,0 +1,62 @@
+rules_version = '2';
+
+// Règles Firestore de Scan & Imprime : à déployer dans CHAQUE projet Firebase de commerce
+// (et dans le projet principal, qui contient aussi la liste "commerces" du dashboard).
+// Déploiement : firebase deploy --only firestore:rules --project <id-du-projet>
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+    // Compte du comptoir ou de l'opérateur : un document staff/{uid}, créé à la main dans la console
+    function isStaff() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/staff/$(request.auth.uid));
+    }
+    function isOperator() {
+      return isStaff()
+        && get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.role == 'operateur';
+    }
+
+    // Nouvelle demande envoyée depuis la page client (connexion anonyme)
+    function validNewJob(d) {
+      return d.keys().hasOnly(['ownerUid', 'prenom', 'type', 'fichiers', 'totalPages', 'prix', 'statut', 'createdAt', 'expireAt'])
+        && d.keys().hasAll(['ownerUid', 'prenom', 'type', 'fichiers', 'totalPages', 'prix', 'statut', 'createdAt', 'expireAt'])
+        && d.ownerUid == request.auth.uid
+        && d.prenom is string && d.prenom.size() > 0 && d.prenom.size() <= 50
+        && d.type in ['nb', 'couleur']
+        && d.fichiers is list && d.fichiers.size() > 0 && d.fichiers.size() <= 20
+        && d.totalPages is int && d.totalPages > 0 && d.totalPages <= 2000
+        && d.prix is number && d.prix >= 0 && d.prix <= 2000
+        && d.statut == 'en_attente'
+        && d.createdAt == request.time
+        && d.expireAt is timestamp
+        && d.expireAt > request.time
+        && d.expireAt <= request.time + duration.value(25, 'h');
+    }
+
+    // Demandes d'impression : la page client peut seulement en créer ;
+    // lecture, traitement et suppression réservés aux comptes du commerce.
+    match /impressions/{jobId} {
+      allow create: if signedIn() && validNewJob(request.resource.data);
+      allow read, update, delete: if isStaff();
+    }
+
+    // Rôles : chacun peut lire uniquement son propre document ; écriture via la console seulement
+    match /staff/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    // Liste des commerces du dashboard (projet principal) : opérateur uniquement
+    match /commerces/{commerceId} {
+      allow read, write: if isOperator();
+    }
+
+    // Tout le reste est fermé (dont l'ancien config/auth qui contenait le PIN)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
