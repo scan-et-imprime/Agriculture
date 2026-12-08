@@ -406,14 +406,8 @@
     document.getElementById('loginInput').value = '';
   };
 
-  // ── Clients storage (localStorage) ──
-  function getClients() {
-    try { return JSON.parse(localStorage.getItem('si_clients') || '[]'); }
-    catch { return []; }
-  }
-  function saveClients(clients) {
-    localStorage.setItem('si_clients', JSON.stringify(clients));
-  }
+  // ── Liste des commerces : stockée en ligne (Firestore), chargée par le module plus bas ──
+  function getClients() { return window.siClients || []; }
 
   // ── Toast ──
   function showToast(msg) {
@@ -443,7 +437,7 @@
     document.getElementById('aboToggle').classList.toggle('open');
   };
 
-  window.saveClient = function() {
+  window.saveClient = async function() {
     const nom = document.getElementById('newNom').value.trim();
     const projectId = document.getElementById('newProjectId').value.trim();
     const apiKey = document.getElementById('newApiKey').value.trim();
@@ -459,25 +453,35 @@
     const montantMensuel = document.getElementById('newMontant').value;
     const noteInterne = document.getElementById('newNote').value.trim();
 
-    const clients = getClients();
-    clients.push({
+    const client = {
       id: Date.now(), nom, projectId, apiKey, clientUrl, comptoirUrl,
       addedAt: new Date().toISOString(),
       // Abonnement
       plan, statutAbonnement, dateDebut, dateRenouvellement,
       montantMensuel: montantMensuel ? parseFloat(montantMensuel) : null,
       noteInterne
-    });
-    saveClients(clients);
+    };
+    try {
+      await window.siSaveClient(client);
+    } catch (e) {
+      console.error(e);
+      alert("Impossible d'enregistrer le client en ligne. Vérifiez la connexion internet et les règles Firestore.");
+      return;
+    }
     closeModal();
     if (window.loadClients) window.loadClients();
     showToast('✓ Client ajouté !');
   };
 
-  window.deleteClient = function(id) {
+  window.deleteClient = async function(id) {
     if (!confirm('Supprimer ce client ?')) return;
-    const clients = getClients().filter(c => c.id !== id);
-    saveClients(clients);
+    try {
+      await window.siDeleteClient(id);
+    } catch (e) {
+      console.error(e);
+      alert("Impossible de supprimer le client en ligne. Vérifiez la connexion internet.");
+      return;
+    }
     if (window.loadClients) window.loadClients();
     showToast('Client supprimé');
   };
@@ -538,13 +542,58 @@
 
 <script type="module">
   import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-  import { getFirestore, collection, query, orderBy, getDocs, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+  import { getFirestore, collection, query, orderBy, getDocs, onSnapshot, doc, setDoc, deleteDoc } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
   import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 
-  // ── Helpers (acces aux fonctions du script global) ──
-  function getClients() {
-    try { return JSON.parse(localStorage.getItem('si_clients') || '[]'); }
+  // ── Liste des commerces en ligne ──
+  // Stockée dans la collection "commerces" du projet Firebase principal, pour la retrouver
+  // sur n'importe quel ordinateur (avant : localStorage, propre à chaque navigateur).
+  const DIRECTORY_CONFIG = {
+    apiKey: "AIzaSyAQiTjxoiZ9z3hUZXQcvOcnvgZs88qhkPs",
+    authDomain: "agriculture-impression.firebaseapp.com",
+    projectId: "agriculture-impression",
+  };
+  const LOCAL_KEY = 'si_clients'; // ancienne liste locale, gardée comme copie de secours
+  const dirApp = getApps().find(a => a.name === 'directory') || initializeApp(DIRECTORY_CONFIG, 'directory');
+  const dirDb = getFirestore(dirApp);
+  let dirReady = null;
+  function ensureDirAuth() {
+    if (!dirReady) dirReady = signInAnonymously(getAuth(dirApp)).catch(e => { dirReady = null; throw e; });
+    return dirReady;
+  }
+
+  function getClients() { return window.siClients || []; }
+
+  function getLocalClients() {
+    try { return JSON.parse(localStorage.getItem(LOCAL_KEY) || '[]'); }
     catch { return []; }
+  }
+
+  window.siSaveClient = async function(client) {
+    await ensureDirAuth();
+    await setDoc(doc(dirDb, 'commerces', String(client.id)), client);
+  };
+  window.siDeleteClient = async function(id) {
+    await ensureDirAuth();
+    await deleteDoc(doc(dirDb, 'commerces', String(id)));
+    // Retire aussi de la copie locale, sinon il serait renvoyé en ligne au prochain chargement
+    localStorage.setItem(LOCAL_KEY, JSON.stringify(getLocalClients().filter(c => c.id !== id)));
+  };
+
+  // Charge la liste en ligne ; envoie au passage les commerces ajoutés autrefois dans ce navigateur
+  async function fetchClients() {
+    await ensureDirAuth();
+    const snap = await getDocs(collection(dirDb, 'commerces'));
+    const online = snap.docs.map(d => d.data());
+    const onlineIds = new Set(online.map(c => String(c.id)));
+    const toUpload = getLocalClients().filter(c => c && c.id && !onlineIds.has(String(c.id)));
+    for (const c of toUpload) {
+      await setDoc(doc(dirDb, 'commerces', String(c.id)), c);
+      online.push(c);
+    }
+    if (toUpload.length) showToast(`✓ ${toUpload.length} commerce(s) de ce navigateur enregistré(s) en ligne`);
+    online.sort((a, b) => (a.id || 0) - (b.id || 0));
+    return online;
   }
 
   // ── Compute stats from jobs ──
@@ -582,13 +631,27 @@
   // ── Load all clients ──
   let globalUnsubscribes = [];
 
+  let loadGeneration = 0;
+  let emptyEl = null;
+
   window.loadClients = async function() {
+    const gen = ++loadGeneration;
     globalUnsubscribes.forEach(u => { try { u(); } catch{} });
     globalUnsubscribes = [];
 
-    const clients = getClients();
+    let clients;
+    try {
+      clients = await fetchClients();
+    } catch (e) {
+      console.error(e);
+      // Pas d'accès en ligne : on affiche au moins la liste de ce navigateur
+      clients = getLocalClients();
+      showToast("⚠ Liste en ligne inaccessible : affichage de la liste de ce navigateur");
+    }
+    if (gen !== loadGeneration) return; // un chargement plus récent a pris le relais
+    window.siClients = clients;
     const grid = document.getElementById('clientsGrid');
-    const empty = document.getElementById('emptyClients');
+    const empty = emptyEl = document.getElementById('emptyClients') || emptyEl;
 
     document.getElementById('gClients').textContent = clients.length;
 
