@@ -147,6 +147,7 @@
     .client-links { display: flex; gap: 0.5rem; }
     .btn-link { flex: 1; padding: 0.5rem; text-align: center; font-size: 0.78rem; font-weight: 500; border-radius: 5px; text-decoration: none; font-family: 'DM Sans', sans-serif; }
     .btn-link-primary { background: var(--black); color: var(--white); }
+    .btn-qr { cursor: pointer; }
     .btn-link-secondary { background: var(--light); color: var(--black); border: 1px solid var(--border); }
     .btn-delete { padding: 0.5rem 0.8rem; background: transparent; color: var(--red); border: 1px solid #f0d0cc; border-radius: 5px; font-size: 0.78rem; cursor: pointer; font-family: 'DM Sans', sans-serif; }
     .btn-delete:hover { background: #fdf0ee; }
@@ -304,11 +305,11 @@
     </div>
     <div class="modal-field">
       <label>URL page client</label>
-      <input type="text" id="newClientUrl" placeholder="https://scan-et-imprime.github.io/..." />
+      <input type="text" id="newClientUrl" placeholder="https://scan-et-imprime.github.io/Agriculture/impression-client.html" />
     </div>
     <div class="modal-field">
       <label>URL page comptoir</label>
-      <input type="text" id="newComptoirUrl" placeholder="https://scan-et-imprime.github.io/..." />
+      <input type="text" id="newComptoirUrl" placeholder="https://scan-et-imprime.github.io/Agriculture/impression-comptoir.html" />
     </div>
     <!-- Section abonnement (repliée par défaut) -->
     <div class="modal-section-toggle" id="aboToggle" onclick="toggleAboSection()">Abonnement</div>
@@ -364,6 +365,7 @@
 
 <div class="toast" id="toast"></div>
 
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script>
   // ── Auth simple (hors module, toujours disponible) ──
   const DASHBOARD_PASSWORD = "scanimprime2024";
@@ -463,6 +465,51 @@
     saveClients(clients);
     if (window.loadClients) window.loadClients();
     showToast('Client supprimé');
+  };
+
+  // ── Affiche QR code Scan & Imprime (à imprimer et poser au comptoir) ──
+  function escapeHtml(str) {
+    return String(str).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+  window.openQrPoster = function(id) {
+    const client = getClients().find(c => c.id === id);
+    if (!client || !client.clientUrl) return;
+    if (typeof qrcode === 'undefined') { alert('Le générateur de QR code n\'a pas pu être chargé.'); return; }
+    const qr = qrcode(0, 'M');
+    qr.addData(client.clientUrl);
+    qr.make();
+    const svg = qr.createSvgTag({ cellSize: 10, margin: 2, scalable: true });
+    const nom = escapeHtml(client.nom);
+    const win = window.open('', '_blank');
+    if (!win) { alert('Autorisez les fenêtres pop-up pour afficher le QR code.'); return; }
+    win.document.write(`<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8" />
+<title>QR code Scan &amp; Imprime — ${nom}</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=DM+Sans:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+  @page { size: A5 portrait; margin: 12mm; }
+  body { margin: 0; font-family: 'DM Sans', sans-serif; color: #111110; text-align: center; }
+  .poster { max-width: 420px; margin: 2rem auto; padding: 2rem 1.5rem; border: 2px solid #111110; border-radius: 12px; }
+  .brand { font-family: 'DM Serif Display', serif; font-size: 2.2rem; line-height: 1.1; }
+  .shop { margin-top: 0.3rem; font-size: 1rem; color: #2d5a27; font-weight: 500; }
+  .qr { width: 260px; height: 260px; margin: 1.5rem auto 1rem; }
+  .qr svg { width: 100%; height: 100%; }
+  .cta { font-size: 1.2rem; font-weight: 500; }
+  .sub { margin-top: 0.4rem; font-size: 0.85rem; color: #6b6b67; }
+  .url { margin-top: 1rem; font-size: 0.65rem; color: #6b6b67; word-break: break-all; }
+  .print-btn { margin: 1rem auto; padding: 0.6rem 1.4rem; border: none; border-radius: 6px; background: #111110; color: #fff; font: inherit; cursor: pointer; }
+  @media print { .print-btn { display: none; } .poster { margin: 0 auto; } }
+</style></head><body>
+<div class="poster">
+  <div class="brand">Scan &amp; Imprime</div>
+  <div class="shop">chez ${nom}</div>
+  <div class="qr">${svg}</div>
+  <div class="cta">Scannez pour imprimer vos documents</div>
+  <div class="sub">Envoyez vos fichiers depuis votre téléphone, récupérez-les au comptoir.</div>
+  <div class="url">${escapeHtml(client.clientUrl)}</div>
+</div>
+<button class="print-btn" onclick="window.print()">Imprimer</button>
+</body></html>`);
+    win.document.close();
   };
 
   window.toggleCard = function(id) {
@@ -577,6 +624,7 @@
           <div class="client-links">
             ${client.clientUrl ? `<a href="${client.clientUrl}" target="_blank" class="btn-link btn-link-secondary">Page client ↗</a>` : ''}
             ${client.comptoirUrl ? `<a href="${client.comptoirUrl}" target="_blank" class="btn-link btn-link-primary">Comptoir ↗</a>` : ''}
+            ${client.clientUrl ? `<button type="button" class="btn-link btn-link-secondary btn-qr" onclick="openQrPoster(${client.id})">QR code</button>` : ''}
             <button class="btn-delete" onclick="deleteClient(${client.id})">Supprimer</button>
           </div>
         </div>
