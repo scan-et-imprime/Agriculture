@@ -597,7 +597,10 @@
   }
 
   // ── Compute stats from jobs ──
-  function computeClientStats(jobs) {
+  // stats : documents "stats/AAAA-MM-JJ" { ca, count, pages } tenus par le comptoir.
+  // Les demandes elles-mêmes sont supprimées après 24 h (RGPD).
+  function computeClientStats(statsDocs) {
+    const dayKey = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
     const now = new Date();
     const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const startOfWeek = new Date(startOfDay);
@@ -611,18 +614,19 @@
     let byDay = {};
     for (let i = 0; i < 30; i++) {
       const d = new Date(start30); d.setDate(start30.getDate() + i);
-      byDay[d.toISOString().slice(0,10)] = 0;
+      byDay[dayKey(d)] = 0;
     }
 
-    jobs.forEach(job => {
-      if (job.statut !== 'imprime' || !job.createdAt) return;
-      const date = job.createdAt.toDate ? job.createdAt.toDate() : new Date(job.createdAt);
-      const ca = parseFloat(job.prix) || 0;
-      const key = date.toISOString().slice(0,10);
-      if (date >= startOfDay) { jour.ca += ca; jour.count++; }
-      if (date >= startOfWeek) { semaine.ca += ca; semaine.count++; }
-      if (date >= startOfMonth) { mois.ca += ca; mois.count++; }
-      if (date >= start30 && key in byDay) byDay[key] += ca;
+    statsDocs.forEach(s => {
+      const [y, m, d] = s.id.split('-').map(Number);
+      if (!y || !m || !d) return;
+      const date = new Date(y, m - 1, d);
+      const ca = parseFloat(s.ca) || 0;
+      const count = s.count || 0;
+      if (date >= startOfDay) { jour.ca += ca; jour.count += count; }
+      if (date >= startOfWeek) { semaine.ca += ca; semaine.count += count; }
+      if (date >= startOfMonth) { mois.ca += ca; mois.count += count; }
+      if (s.id in byDay) byDay[s.id] += ca;
     });
 
     return { jour, semaine, mois, byDay };
@@ -732,10 +736,9 @@
 
         // Les règles Firestore exigent une connexion (comme au comptoir)
         signInAnonymously(getAuth(fbApp)).then(() => {
-        const q = query(collection(db, "impressions"), orderBy("createdAt", "desc"));
-        const unsub = onSnapshot(q, (snapshot) => {
-          const jobs = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
-          const stats = computeClientStats(jobs);
+        const unsub = onSnapshot(collection(db, "stats"), (snapshot) => {
+          const statsDocs = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
+          const stats = computeClientStats(statsDocs);
 
           document.getElementById('ca-today-' + client.id).textContent = stats.jour.ca.toFixed(2) + ' €';
           document.getElementById('ca-week-' + client.id).textContent = stats.semaine.ca.toFixed(2) + ' €';
@@ -746,7 +749,8 @@
           const chartEl = document.getElementById('chart-' + client.id);
           const values = Object.values(stats.byDay);
           const maxVal = Math.max(...values, 0.01);
-          const todayKey = new Date().toISOString().slice(0,10);
+          const now = new Date();
+          const todayKey = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
           chartEl.innerHTML = Object.entries(stats.byDay).map(([day, val]) =>
             `<div class="client-chart-bar${day === todayKey ? ' today' : ''}" style="height:${Math.max((val/maxVal)*100, val>0?10:2)}%" title="${day}: ${val.toFixed(2)}€"></div>`
           ).join('');
