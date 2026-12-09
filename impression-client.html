@@ -53,6 +53,9 @@
     .submit-btn:hover { background: var(--accent); }
     .submit-btn:active { transform: scale(0.99); }
     .submit-btn:disabled { background: var(--border); color: var(--grey); cursor: not-allowed; }
+    .suspended-notice { display: none; margin-bottom: 1.5rem; padding: 1.4rem 1.2rem; background: #fdf3f2; border: 1.5px solid #e8b4ae; border-radius: 6px; font-size: 0.9rem; color: #7a2a22; line-height: 1.6; text-align: center; }
+    .suspended-notice strong { display: block; font-size: 1.05rem; margin-bottom: 0.3rem; }
+    .suspended-notice.show { display: block; }
     .payment-notice { margin-top: 1.8rem; padding: 1rem 1.2rem; background: #fffbf0; border: 1.5px solid #e8d48a; border-radius: 6px; font-size: 0.85rem; color: #6b5a1a; line-height: 1.6; text-align: center; opacity: 0; animation: fadeUp 0.4s ease 0.5s forwards; }
     .payment-notice strong { color: #3d3000; font-weight: 500; }
     .note { margin-top: 1.8rem; padding: 1rem 1.2rem; background: var(--white); border: 1px solid var(--border); border-radius: 6px; font-size: 0.8rem; color: var(--grey); line-height: 1.6; opacity: 0; animation: fadeUp 0.4s ease 0.5s forwards; }
@@ -96,6 +99,11 @@
 </header>
 
 <main>
+  <div class="suspended-notice" id="suspendedNotice">
+    <strong>Service momentanément indisponible</strong>
+    L'impression en libre-service n'est pas disponible pour le moment. Adressez-vous directement au comptoir.
+  </div>
+
   <div class="steps">
     <div class="step">
       <span class="step-num">1</span>
@@ -186,7 +194,7 @@
 
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-  import { getFirestore, collection, doc, setDoc, serverTimestamp, Timestamp, Bytes } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+  import { getFirestore, collection, doc, setDoc, getDoc, serverTimestamp, Timestamp, Bytes } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
   import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 
   const firebaseConfig = {
@@ -205,6 +213,18 @@
   const app = initializeApp(firebaseConfig);
   const db = getFirestore(app);
   const auth = getAuth(app);
+
+  // ── Service suspendu par Scan & Imprime : on masque le formulaire ──
+  function showSuspended() {
+    document.getElementById('suspendedNotice').classList.add('show');
+    document.getElementById('formCard').style.display = 'none';
+    document.querySelector('.steps').style.display = 'none';
+    const pay = document.querySelector('.payment-notice');
+    if (pay) pay.style.display = 'none';
+  }
+  getDoc(doc(db, "parametres", "service"))
+    .then(snap => { if (snap.exists() && snap.data().suspendu === true) showSuspended(); })
+    .catch(e => console.error('Paramètres du service', e));
 
   const fileInput    = document.getElementById('fileInput');
   const fileDrop     = document.getElementById('fileDrop');

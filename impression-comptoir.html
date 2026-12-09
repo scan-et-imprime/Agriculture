@@ -22,6 +22,9 @@
     .login-submit:disabled { opacity: 0.5; cursor: default; }
     .btn-logout { background: transparent; border: 1px solid #444; color: #aaa; border-radius: 6px; padding: 0.35rem 0.7rem; font-family: 'DM Sans', sans-serif; font-size: 0.7rem; font-weight: 500; cursor: pointer; letter-spacing: 0.05em; }
     .btn-logout:hover { border-color: #888; color: var(--white); }
+    .suspended-screen { display: none; z-index: 210; }
+    .suspended-screen.show { display: flex; }
+    .suspended-text { color: #bbb; font-size: 0.9rem; line-height: 1.6; text-align: center; margin-bottom: 1.5rem; }
     .pin-error { font-size: 0.8rem; color: var(--red); margin-top: 1rem; opacity: 0; transition: opacity 0.3s; }
     .pin-error.show { opacity: 1; }
 
@@ -106,6 +109,14 @@
   <div class="pin-error" id="pinError">E-mail ou mot de passe incorrect</div>
 </div>
 
+<!-- ── Service suspendu ── -->
+<div class="pin-screen suspended-screen" id="suspendedScreen">
+  <div class="pin-logo">Scan &amp; Imprime</div>
+  <div class="pin-sub">Service suspendu</div>
+  <p class="suspended-text">Le service d'impression est suspendu pour ce commerce.<br>Contactez Scan &amp; Imprime pour le réactiver.</p>
+  <button class="btn-logout" id="btnLogoutSuspended">Déconnexion</button>
+</div>
+
 <!-- ── Application principale ── -->
 <div class="app" id="app">
   <header>
@@ -180,6 +191,8 @@
   let jobs = {};
   let isFirst = true;
   let purgeTimer = null;
+  let serviceUnsub = null;
+  const suspendedScreen = document.getElementById('suspendedScreen');
   let firestoreUnsubscribe = null;
 
   // ── Toast ──
@@ -263,8 +276,11 @@
   });
 
   document.getElementById('btnLogout').addEventListener('click', () => signOut(auth));
+  document.getElementById('btnLogoutSuspended').addEventListener('click', () => signOut(auth));
 
   function stopApp() {
+    if (serviceUnsub) { serviceUnsub(); serviceUnsub = null; }
+    suspendedScreen.classList.remove('show');
     if (firestoreUnsubscribe) { firestoreUnsubscribe(); firestoreUnsubscribe = null; }
     if (purgeTimer) { clearInterval(purgeTimer); purgeTimer = null; }
     jobs = {}; isFirst = true;
@@ -285,10 +301,28 @@
     }
     pinScreen.classList.add('hidden');
     appEl.classList.add('visible');
+    // Suit l'état du service : suspendu par Scan & Imprime ou actif
+    serviceUnsub = onSnapshot(doc(db, "parametres", "service"), (snap) => {
+      setSuspended(snap.exists() && snap.data().suspendu === true);
+    }, (e) => { console.error('Paramètres du service', e); setSuspended(false); });
+  });
+
+  function startWork() {
+    if (firestoreUnsubscribe) return;
     startListening();
     purgeExpiredJobs();
     purgeTimer = setInterval(purgeExpiredJobs, 60 * 60 * 1000); // toutes les heures
-  });
+  }
+  function pauseWork() {
+    if (firestoreUnsubscribe) { firestoreUnsubscribe(); firestoreUnsubscribe = null; }
+    if (purgeTimer) { clearInterval(purgeTimer); purgeTimer = null; }
+    jobs = {}; isFirst = true;
+    renderJobs();
+  }
+  function setSuspended(isSuspended) {
+    suspendedScreen.classList.toggle('show', isSuspended);
+    if (isSuspended) pauseWork(); else startWork();
+  }
 
   // Ouvre un fichier client : ses morceaux sont lus dans Firestore puis réassemblés
   async function getChunks(jobId) {

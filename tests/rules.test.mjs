@@ -66,6 +66,24 @@ await t('anon crée la demande ensuite', assertSucceeds(setDoc(doc(af, 'impressi
 await t('pas de morceau ajouté après la demande', assertFails(setDoc(doc(af, 'impressions/j9/morceaux/1-0'), chunk('anonA', { f: 1 }))));
 await t('comptoir lit les morceaux', assertSucceeds(getDocs(collection(staff.firestore(), 'impressions/j9/morceaux'))));
 await t('comptoir supprime un morceau', assertSucceeds(deleteDoc(doc(staff.firestore(), 'impressions/j9/morceaux/0-0'))));
+// Suspension du service
+await t('anon lit les paramètres', assertSucceeds(getDoc(doc(af, 'parametres/service'))));
+await t('non connecté lit les paramètres', assertSucceeds(getDoc(doc(unauth.firestore(), 'parametres/service'))));
+await t('comptoir ne peut pas suspendre/réactiver', assertFails(setDoc(doc(staff.firestore(), 'parametres/service'), { suspendu: false, modifieLe: serverTimestamp() })));
+await t('anon ne peut pas toucher aux paramètres', assertFails(setDoc(doc(af, 'parametres/service'), { suspendu: false })));
+await t('opérateur ne met pas de champ inconnu', assertFails(setDoc(doc(op.firestore(), 'parametres/service'), { suspendu: true, x: 1 })));
+await t('opérateur suspend le service', assertSucceeds(setDoc(doc(op.firestore(), 'parametres/service'), { suspendu: true, modifieLe: serverTimestamp() })));
+await t('suspendu : anon ne crée plus de demande', assertFails(setDoc(doc(af, 'impressions/s1'), job('anonA'))));
+await t('suspendu : anon ne dépose plus de morceau', assertFails(setDoc(doc(af, 'impressions/s2/morceaux/0-0'), chunk('anonA'))));
+await t('suspendu : comptoir ne lit plus les demandes', assertFails(getDocs(collection(staff.firestore(), 'impressions'))));
+await t('suspendu : comptoir ne lit plus les stats', assertFails(getDocs(collection(staff.firestore(), 'stats'))));
+await t('suspendu : opérateur lit toujours', assertSucceeds(getDocs(collection(op.firestore(), 'impressions'))));
+await t('comptoir ne supprime pas les stats', assertFails(deleteDoc(doc(staff.firestore(), 'stats/2026-12-08'))));
+await t('opérateur supprime les stats', assertSucceeds(deleteDoc(doc(op.firestore(), 'stats/2026-12-08'))));
+await t('opérateur supprime une demande', assertSucceeds(deleteDoc(doc(op.firestore(), 'impressions/j9'))));
+await t('opérateur réactive', assertSucceeds(setDoc(doc(op.firestore(), 'parametres/service'), { suspendu: false, modifieLe: serverTimestamp() })));
+await t('réactivé : anon crée de nouveau', assertSucceeds(setDoc(doc(af, 'impressions/s3'), job('anonA'))));
+await t('réactivé : comptoir lit de nouveau', assertSucceeds(getDocs(collection(staff.firestore(), 'impressions'))));
 await env.cleanup();
 console.log(`${n - fail}/${n} tests OK`);
 process.exit(fail ? 1 : 0);
