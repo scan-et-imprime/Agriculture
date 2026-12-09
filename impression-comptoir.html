@@ -219,6 +219,14 @@
   const loginForm = document.getElementById('loginForm');
   const loginSubmit = document.getElementById('loginSubmit');
 
+  // Lien comptoir avec l'e-mail du commerce pré-rempli : impression-comptoir.html?email=...
+  // Chaque employé n'a plus qu'à taper le mot de passe, une seule fois par téléphone.
+  const presetEmail = new URLSearchParams(location.search).get('email');
+  if (presetEmail) {
+    document.getElementById('loginEmail').value = presetEmail.trim();
+    document.getElementById('loginPassword').focus();
+  }
+
   // Message clair selon la cause de l'échec de connexion
   function loginErrorMessage(e, noAccessMsg) {
     const code = (e && (e.code || e.message)) || '';
