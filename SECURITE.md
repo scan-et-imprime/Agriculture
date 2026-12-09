@@ -33,10 +33,15 @@ configuration Firebase n'est pas un secret : elle identifie le projet, ce sont l
 
 Dans la console Firebase du projet :
 
-1. **Offre Blaze** : Firebase Storage l'exige. Le volume d'un commerce reste dans la partie gratuite,
-   mais une carte bancaire est demandée. Poser une alerte de budget (ex. 5 €) dans Google Cloud.
+1. **Offre Blaze** : Firebase Storage l'exige. C'est un paiement à l'usage, avec une carte bancaire.
+   Firestore et Authentication restent gratuits au volume d'un commerce. Poser une alerte de budget
+   (ex. 5 €) dans Google Cloud › Facturation › Budgets et alertes.
 2. **Authentication › Sign-in method** : activer **E-mail/Mot de passe** et laisser **Anonyme** activé.
-3. **Storage** : créer le bucket, de préférence en Europe (ex. `europe-west1`) pour le RGPD.
+3. **Storage** : créer le bucket. La partie gratuite de Storage (5 Go stockés) ne vaut que pour les
+   régions des États-Unis (`us-central1`, `us-west1`, `us-east1`). En Europe (ex. `europe-west1`,
+   préférable pour le RGPD), tout est facturé, mais comme les fichiers sont effacés sous 24 h le coût
+   reste de l'ordre de quelques centimes à moins de 1 € par mois et par commerce. La région ne peut
+   plus être changée ensuite.
 4. **Déployer les règles** (avec la CLI Firebase, depuis la racine du dépôt) :
    ```
    firebase deploy --only firestore:rules,storage --project <id-du-projet>
