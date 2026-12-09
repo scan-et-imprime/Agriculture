@@ -219,10 +219,23 @@
   const loginForm = document.getElementById('loginForm');
   const loginSubmit = document.getElementById('loginSubmit');
 
+  // Message clair selon la cause de l'échec de connexion
+  function loginErrorMessage(e, noAccessMsg) {
+    const code = (e && (e.code || e.message)) || '';
+    if (code === 'not-operator' || code === 'not-staff') return noAccessMsg;
+    if (/invalid-credential|wrong-password|user-not-found|invalid-email|invalid-login/.test(code)) return 'E-mail ou mot de passe incorrect';
+    if (/too-many-requests/.test(code)) return 'Trop de tentatives : réessayez dans quelques minutes';
+    if (/user-disabled/.test(code)) return 'Ce compte est désactivé';
+    if (/operation-not-allowed/.test(code)) return "La connexion par e-mail n'est pas activée dans Firebase";
+    if (/network-request-failed|unavailable/.test(code)) return 'Pas de connexion internet';
+    if (/permission-denied/.test(code)) return 'Accès refusé par les règles Firestore : vérifiez qu\'elles sont publiées';
+    return 'Connexion impossible (' + code + ')';
+  }
+
   function showLoginError(msg) {
     pinError.textContent = msg;
     pinError.classList.add('show');
-    setTimeout(() => pinError.classList.remove('show'), 3000);
+    setTimeout(() => pinError.classList.remove('show'), 6000);
   }
 
   loginForm.addEventListener('submit', async (e) => {
@@ -234,7 +247,7 @@
         document.getElementById('loginPassword').value);
     } catch (err) {
       console.error(err);
-      showLoginError('E-mail ou mot de passe incorrect');
+      showLoginError(loginErrorMessage(err));
     } finally {
       loginSubmit.disabled = false;
       document.getElementById('loginPassword').value = '';
@@ -258,7 +271,7 @@
       if (!staff.exists()) throw new Error('not-staff');
     } catch (e) {
       console.error(e);
-      showLoginError("Ce compte n'a pas accès au comptoir");
+      showLoginError(loginErrorMessage(e, "Ce compte n'a pas accès au comptoir"));
       await signOut(auth);
       return;
     }
