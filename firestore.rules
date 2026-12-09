@@ -19,6 +19,16 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.role == 'operateur';
     }
 
+    // Service suspendu par l'opérateur (document parametres/service, champ suspendu)
+    function suspended() {
+      return exists(/databases/$(database)/documents/parametres/service)
+        && get(/databases/$(database)/documents/parametres/service).data.suspendu == true;
+    }
+    // Le comptoir perd l'accès quand le service est suspendu ; l'opérateur le garde toujours
+    function isActiveStaff() {
+      return isOperator() || (isStaff() && !suspended());
+    }
+
     // Nouvelle demande envoyée depuis la page client (connexion anonyme)
     function validNewJob(d) {
       return d.keys().hasOnly(['ownerUid', 'prenom', 'type', 'fichiers', 'totalPages', 'prix', 'statut', 'createdAt', 'expireAt'])
@@ -39,8 +49,8 @@ service cloud.firestore {
     // Demandes d'impression : la page client peut seulement en créer ;
     // lecture, traitement et suppression réservés aux comptes du commerce.
     match /impressions/{jobId} {
-      allow create: if signedIn() && validNewJob(request.resource.data);
-      allow read, update, delete: if isStaff();
+      allow create: if signedIn() && !suspended() && validNewJob(request.resource.data);
+      allow read, update, delete: if isActiveStaff();
     }
 
     // Fichiers des clients, découpés en morceaux de 900 Ko (plan Spark, sans Firebase Storage).
@@ -58,20 +68,32 @@ service cloud.firestore {
         && request.resource.data.expireAt is timestamp
         && request.resource.data.expireAt > request.time
         && request.resource.data.expireAt <= request.time + duration.value(25, 'h')
-        && !exists(/databases/$(database)/documents/impressions/$(jobId));
-      allow read, delete: if isStaff();
+        && !exists(/databases/$(database)/documents/impressions/$(jobId))
+        && !suspended();
+      allow read, delete: if isActiveStaff();
     }
 
     // Totaux par jour (stats/AAAA-MM-JJ), sans donnée personnelle : écrits par le comptoir
-    // à chaque impression, lus par le comptoir et l'opérateur. Jamais supprimés.
+    // à chaque impression, lus par le comptoir et l'opérateur. Seul l'opérateur peut les effacer
+    // (suppression complète d'un commerce).
     match /stats/{day} {
-      allow read: if isStaff();
-      allow create, update: if isStaff()
+      allow read: if isActiveStaff();
+      allow create, update: if isActiveStaff()
         && request.resource.data.keys().hasOnly(['ca', 'count', 'pages'])
         && request.resource.data.ca is number
         && request.resource.data.count is int
         && request.resource.data.pages is int;
-      allow delete: if false;
+      allow delete: if isOperator();
+    }
+
+    // Paramètres du service : lisibles par tous (la page client vérifie la suspension),
+    // modifiables par l'opérateur seulement
+    match /parametres/{docId} {
+      allow read: if true;
+      allow write: if isOperator()
+        && docId == 'service'
+        && request.resource.data.keys().hasOnly(['suspendu', 'modifieLe'])
+        && request.resource.data.suspendu is bool;
     }
 
     // Rôles : chacun peut lire uniquement son propre document ; écriture via la console seulement

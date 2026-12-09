@@ -152,11 +152,22 @@
     .btn-link-secondary { background: var(--light); color: var(--black); border: 1px solid var(--border); }
     .btn-delete { padding: 0.5rem 0.8rem; background: transparent; color: var(--red); border: 1px solid #f0d0cc; border-radius: 5px; font-size: 0.78rem; cursor: pointer; font-family: 'DM Sans', sans-serif; }
     .btn-delete:hover { background: #fdf0ee; }
+    .btn-suspend { padding: 0.5rem 0.8rem; background: transparent; color: #8a6d1f; border: 1px solid #e8d48a; border-radius: 5px; font-size: 0.78rem; cursor: pointer; font-family: 'DM Sans', sans-serif; }
+    .btn-suspend:hover { background: #fffbf0; }
+    .btn-suspend.suspended { color: var(--accent); border-color: var(--accent); }
+    .status-pill.suspended { background: #fdf3f2; color: var(--red); }
+    .del-option { display: flex; gap: 0.6rem; align-items: flex-start; padding: 0.8rem; border: 1px solid var(--border); border-radius: 6px; margin-bottom: 0.6rem; cursor: pointer; font-size: 0.85rem; line-height: 1.5; }
+    .del-option input { margin-top: 0.25rem; }
+    .del-option.disabled { opacity: 0.5; cursor: default; }
+    .del-option small { display: block; color: var(--grey); }
+    .del-confirm { display: none; }
+    .del-confirm.show { display: block; }
+    .modal-danger { background: var(--red); }
 
     /* ── Add client modal ── */
     .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.6); z-index: 50; display: flex; align-items: center; justify-content: center; padding: 1rem; opacity: 0; pointer-events: none; transition: opacity 0.2s; }
     .modal-overlay.show { opacity: 1; pointer-events: all; }
-    .modal { background: var(--white); border-radius: 12px; padding: 2rem; max-width: 400px; width: 100%; }
+    .modal { background: var(--white); color: var(--black); border-radius: 12px; padding: 2rem; max-width: 400px; width: 100%; }
     .modal h2 { font-family: 'DM Serif Display', serif; font-size: 1.4rem; font-weight: 400; margin-bottom: 1.5rem; }
     .modal-field { margin-bottom: 1rem; }
     .modal-field label { display: block; font-size: 0.72rem; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; color: var(--grey); margin-bottom: 0.4rem; }
@@ -366,6 +377,31 @@
   </div>
 </div>
 
+<!-- Modal suppression commerce -->
+<div class="modal-overlay" id="deleteOverlay">
+  <div class="modal">
+    <h2 id="deleteTitle">Supprimer</h2>
+    <label class="del-option" id="delOptList">
+      <input type="radio" name="delMode" value="list" checked />
+      <span><strong>Retirer de la liste seulement</strong>
+      <small>Le commerce continue de fonctionner. Ses données sont conservées. Utile pour un doublon.</small></span>
+    </label>
+    <label class="del-option" id="delOptFull">
+      <input type="radio" name="delMode" value="full" />
+      <span><strong>Suppression complète</strong>
+      <small id="delFullHint">Suspend le service, puis efface toutes les demandes, les fichiers et les statistiques du commerce. Irréversible.</small></span>
+    </label>
+    <div class="modal-field del-confirm" id="delConfirmField">
+      <label for="delConfirmInput">Tapez le nom du commerce pour confirmer</label>
+      <input type="text" id="delConfirmInput" autocomplete="off" />
+    </div>
+    <div class="modal-actions">
+      <button class="modal-cancel" onclick="closeDeleteModal()">Annuler</button>
+      <button class="modal-save modal-danger" id="delConfirmBtn" onclick="confirmDelete()">Supprimer</button>
+    </div>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
@@ -491,17 +527,80 @@
     showToast('✓ Client ajouté !');
   };
 
-  window.deleteClient = async function(id) {
-    if (!confirm('Supprimer ce client ?')) return;
-    try {
-      await window.siDeleteClient(id);
-    } catch (e) {
-      console.error(e);
-      alert("Impossible de supprimer le client en ligne. Vérifiez la connexion internet.");
+  // ── Suppression d'un commerce : retrait de la liste, ou suppression complète des données ──
+  let deletingId = null;
+  window.deleteClient = function(id) {
+    const client = getClients().find(c => c.id === id);
+    if (!client) return;
+    deletingId = id;
+    // Un doublon (même projet Firebase listé deux fois) ne doit jamais effacer les données partagées
+    const shared = getClients().some(c => c.id !== id && c.projectId === client.projectId);
+    document.getElementById('deleteTitle').textContent = 'Supprimer ' + client.nom;
+    document.querySelector('input[name="delMode"][value="list"]').checked = true;
+    const full = document.querySelector('input[name="delMode"][value="full"]');
+    full.disabled = shared;
+    document.getElementById('delOptFull').classList.toggle('disabled', shared);
+    document.getElementById('delFullHint').textContent = shared
+      ? 'Indisponible : ce projet Firebase apparaît aussi sur une autre carte (doublon). Retirez le doublon de la liste.'
+      : 'Suspend le service, puis efface toutes les demandes, les fichiers et les statistiques du commerce. Irréversible.';
+    document.getElementById('delConfirmInput').value = '';
+    document.getElementById('delConfirmField').classList.remove('show');
+    document.getElementById('deleteOverlay').classList.add('show');
+  };
+  window.closeDeleteModal = function() {
+    deletingId = null;
+    document.getElementById('deleteOverlay').classList.remove('show');
+  };
+  document.querySelectorAll('input[name="delMode"]').forEach(r => r.addEventListener('change', () => {
+    document.getElementById('delConfirmField').classList.toggle('show',
+      document.querySelector('input[name="delMode"]:checked').value === 'full');
+  }));
+  window.confirmDelete = async function() {
+    const client = getClients().find(c => c.id === deletingId);
+    if (!client) return;
+    const mode = document.querySelector('input[name="delMode"]:checked').value;
+    if (mode === 'full' && document.getElementById('delConfirmInput').value.trim() !== client.nom.trim()) {
+      alert('Le nom ne correspond pas : suppression annulée.');
       return;
     }
+    const btn = document.getElementById('delConfirmBtn');
+    btn.disabled = true;
+    try {
+      if (mode === 'full') {
+        showToast('⏳ Effacement des données…');
+        const n = await window.siWipeClient(client);
+        await window.siDeleteClient(client.id);
+        alert(`${client.nom} : service suspendu, ${n.impressions} demande(s) et ${n.stats} jour(s) de statistiques effacés, retiré de la liste.\n\nPour finir, supprimez les comptes du commerce dans Firebase › Authentication (ou le projet Firebase entier).`);
+      } else {
+        await window.siDeleteClient(client.id);
+        showToast('Commerce retiré de la liste');
+      }
+      closeDeleteModal();
+    } catch (e) {
+      console.error(e);
+      alert('Suppression interrompue : ' + (e.code || e.message) + '. Rien n\'a été retiré de la liste, vous pouvez réessayer.');
+    } finally {
+      btn.disabled = false;
+    }
     if (window.loadClients) window.loadClients();
-    showToast('Client supprimé');
+  };
+
+  // ── Suspension / réactivation ──
+  window.toggleSuspend = async function(id) {
+    const client = getClients().find(c => c.id === id);
+    if (!client) return;
+    const isSuspended = !!(window.siSuspended || {})[id];
+    const msg = isSuspended
+      ? `Réactiver le service pour ${client.nom} ?`
+      : `Suspendre le service pour ${client.nom} ?\n\nLa page client affichera « service indisponible » et le comptoir sera bloqué. Rien n'est effacé.`;
+    if (!confirm(msg)) return;
+    try {
+      await window.siSetSuspended(client, !isSuspended);
+      showToast(isSuspended ? '✓ Service réactivé' : 'Service suspendu');
+    } catch (e) {
+      console.error(e);
+      alert('Action impossible : ' + (e.code || e.message) + '. Vérifiez que les règles Firestore sont à jour dans ce projet.');
+    }
   };
 
   // ── Affiche QR code Scan & Imprime (à imprimer et poser au comptoir) ──
@@ -561,7 +660,7 @@
 
 <script type="module">
   import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-  import { getFirestore, collection, query, orderBy, getDocs, getDoc, onSnapshot, doc, setDoc, deleteDoc } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+  import { getFirestore, collection, query, orderBy, getDocs, getDoc, onSnapshot, doc, setDoc, deleteDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
   import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 
   // ── Liste des commerces en ligne ──
@@ -670,6 +769,40 @@
     online.sort((a, b) => (a.id || 0) - (b.id || 0));
     return online;
   }
+
+  // ── Accès au projet Firebase d'un commerce ──
+  function getClientApp(client) {
+    const appName = 'client-' + client.id;
+    const existing = getApps().find(a => a.name === appName);
+    return existing || initializeApp({
+      apiKey: client.apiKey,
+      authDomain: client.projectId + ".firebaseapp.com",
+      projectId: client.projectId,
+    }, appName);
+  }
+
+  window.siSuspended = {};
+  window.siSetSuspended = async function(client, suspendu) {
+    const fbApp = getClientApp(client);
+    await ensureClientAuth(fbApp);
+    await setDoc(doc(getFirestore(fbApp), 'parametres', 'service'), { suspendu, modifieLe: serverTimestamp() });
+  };
+
+  // Suppression complète : suspend d'abord (plus aucun envoi), puis efface demandes, fichiers et stats
+  window.siWipeClient = async function(client) {
+    const fbApp = getClientApp(client);
+    await ensureClientAuth(fbApp);
+    const db = getFirestore(fbApp);
+    await setDoc(doc(db, 'parametres', 'service'), { suspendu: true, modifieLe: serverTimestamp() });
+    let impressions = 0, stats = 0;
+    for (const job of (await getDocs(collection(db, 'impressions'))).docs) {
+      for (const m of (await getDocs(collection(db, 'impressions', job.id, 'morceaux'))).docs) await deleteDoc(m.ref);
+      await deleteDoc(job.ref);
+      impressions++;
+    }
+    for (const st of (await getDocs(collection(db, 'stats'))).docs) { await deleteDoc(st.ref); stats++; }
+    return { impressions, stats };
+  };
 
   // ── Compute stats from jobs ──
   // stats : documents "stats/AAAA-MM-JJ" { ca, count, pages } tenus par le comptoir.
@@ -787,6 +920,7 @@
             ${client.comptoirUrl ? `<a href="${client.comptoirUrl}" target="_blank" class="btn-link btn-link-primary">Comptoir ↗</a>` : ''}
             ${client.clientUrl ? `<button type="button" class="btn-link btn-link-secondary btn-qr" onclick="openQrPoster(${client.id}, 'client')">QR client</button>` : ''}
             ${client.comptoirUrl ? `<button type="button" class="btn-link btn-link-secondary btn-qr" onclick="openQrPoster(${client.id}, 'comptoir')">QR comptoir</button>` : ''}
+            <button class="btn-suspend" id="suspend-btn-${client.id}" onclick="toggleSuspend(${client.id})">Suspendre</button>
             <button class="btn-delete" onclick="deleteClient(${client.id})">Supprimer</button>
           </div>
         </div>
@@ -795,14 +929,7 @@
 
       // Connect to Firebase and listen
       try {
-        const fbConfig = {
-          apiKey: client.apiKey,
-          authDomain: client.projectId + ".firebaseapp.com",
-          projectId: client.projectId,
-        };
-        const appName = 'client-' + client.id;
-        const existing = getApps().find(a => a.name === appName);
-        const fbApp = existing || initializeApp(fbConfig, appName);
+        const fbApp = getClientApp(client);
         const db = getFirestore(fbApp);
 
         const showError = (e) => {
@@ -836,6 +963,16 @@
           updateGlobalStats();
         }, showError);
         globalUnsubscribes.push(unsub);
+
+        // État du service (actif / suspendu)
+        globalUnsubscribes.push(onSnapshot(doc(db, 'parametres', 'service'), (snap) => {
+          const suspendu = snap.exists() && snap.data().suspendu === true;
+          window.siSuspended[client.id] = suspendu;
+          const pill = document.getElementById('status-' + client.id);
+          const btn = document.getElementById('suspend-btn-' + client.id);
+          if (pill) { pill.textContent = suspendu ? 'Suspendu' : 'Actif'; pill.className = 'status-pill ' + (suspendu ? 'suspended' : 'active'); }
+          if (btn) { btn.textContent = suspendu ? 'Réactiver' : 'Suspendre'; btn.classList.toggle('suspended', suspendu); }
+        }, (e) => console.error('Paramètres du service', e)));
         }).catch(showError);
       } catch(e) {
         document.getElementById('status-' + client.id).textContent = 'Erreur';
