@@ -144,7 +144,8 @@
     .client-chart-bar { flex: 1; background: var(--accent); border-radius: 1px 1px 0 0; opacity: 0.5; min-height: 1px; }
     .client-chart-bar.today { opacity: 1; }
 
-    .client-links { display: flex; gap: 0.5rem; }
+    .client-links { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+    .client-links .btn-link { min-width: calc(50% - 0.25rem); }
     .btn-link { flex: 1; padding: 0.5rem; text-align: center; font-size: 0.78rem; font-weight: 500; border-radius: 5px; text-decoration: none; font-family: 'DM Sans', sans-serif; }
     .btn-link-primary { background: var(--black); color: var(--white); }
     .btn-qr { cursor: pointer; }
@@ -507,19 +508,22 @@
   function escapeHtml(str) {
     return String(str).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   }
-  window.openQrPoster = function(id) {
+  // kind = 'client' (affiche pour les clients) ou 'comptoir' (accès du personnel)
+  window.openQrPoster = function(id, kind) {
     const client = getClients().find(c => c.id === id);
-    if (!client || !client.clientUrl) return;
+    const isComptoir = kind === 'comptoir';
+    const url = isComptoir ? client && client.comptoirUrl : client && client.clientUrl;
+    if (!client || !url) return;
     if (typeof qrcode === 'undefined') { alert('Le générateur de QR code n\'a pas pu être chargé.'); return; }
     const qr = qrcode(0, 'M');
-    qr.addData(client.clientUrl);
+    qr.addData(url);
     qr.make();
     const svg = qr.createSvgTag({ cellSize: 10, margin: 2, scalable: true });
     const nom = escapeHtml(client.nom);
     const win = window.open('', '_blank');
     if (!win) { alert('Autorisez les fenêtres pop-up pour afficher le QR code.'); return; }
     win.document.write(`<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8" />
-<title>QR code Scan &amp; Imprime — ${nom}</title>
+<title>QR code ${isComptoir ? 'comptoir' : 'Scan &amp; Imprime'} — ${nom}</title>
 <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=DM+Sans:wght@400;500&display=swap" rel="stylesheet" />
 <style>
   @page { size: A5 portrait; margin: 12mm; }
@@ -539,9 +543,9 @@
   <div class="brand">Scan &amp; Imprime</div>
   <div class="shop">chez ${nom}</div>
   <div class="qr">${svg}</div>
-  <div class="cta">Scannez pour imprimer vos documents</div>
-  <div class="sub">Envoyez vos fichiers depuis votre téléphone, récupérez-les au comptoir.</div>
-  <div class="url">${escapeHtml(client.clientUrl)}</div>
+  <div class="cta">${isComptoir ? 'Accès comptoir — réservé au personnel' : 'Scannez pour imprimer vos documents'}</div>
+  <div class="sub">${isComptoir ? 'Scannez pour ouvrir la file des impressions. Connexion une seule fois par téléphone.' : 'Envoyez vos fichiers depuis votre téléphone, récupérez-les au comptoir.'}</div>
+  <div class="url">${escapeHtml(url)}</div>
 </div>
 <button class="print-btn" onclick="window.print()">Imprimer</button>
 </body></html>`);
@@ -781,7 +785,8 @@
           <div class="client-links">
             ${client.clientUrl ? `<a href="${client.clientUrl}" target="_blank" class="btn-link btn-link-secondary">Page client ↗</a>` : ''}
             ${client.comptoirUrl ? `<a href="${client.comptoirUrl}" target="_blank" class="btn-link btn-link-primary">Comptoir ↗</a>` : ''}
-            ${client.clientUrl ? `<button type="button" class="btn-link btn-link-secondary btn-qr" onclick="openQrPoster(${client.id})">QR code</button>` : ''}
+            ${client.clientUrl ? `<button type="button" class="btn-link btn-link-secondary btn-qr" onclick="openQrPoster(${client.id}, 'client')">QR client</button>` : ''}
+            ${client.comptoirUrl ? `<button type="button" class="btn-link btn-link-secondary btn-qr" onclick="openQrPoster(${client.id}, 'comptoir')">QR comptoir</button>` : ''}
             <button class="btn-delete" onclick="deleteClient(${client.id})">Supprimer</button>
           </div>
         </div>
