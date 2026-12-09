@@ -114,7 +114,7 @@
   <div class="form-card" id="formCard">
     <div class="form-group">
       <label for="prenom">Votre prénom</label>
-      <input type="text" id="prenom" placeholder="Ex : Marie" autocomplete="given-name" />
+      <input type="text" id="prenom" placeholder="Ex : Marie" autocomplete="given-name" maxlength="50" />
     </div>
     <div class="form-group">
       <label for="couleur">Type d'impression</label>
@@ -167,7 +167,7 @@
         <li><strong>Données collectées :</strong> votre prénom, les fichiers envoyés, le type d'impression et le prix.</li>
         <li><strong>Finalité et base légale :</strong> imprimer vos documents à votre demande (exécution du service demandé). Aucune autre utilisation, aucune revente, aucune prospection.</li>
         <li><strong>Durée de conservation :</strong> 24 heures maximum. Les fichiers et la demande sont supprimés automatiquement, et au plus tard à la clôture de la journée par le commerce.</li>
-        <li><strong>Prestataires techniques :</strong> Google Firebase (gestion des demandes), Uploadcare (fichiers PDF) et ImgBB (images). Certains peuvent traiter les données hors de l'Union européenne, avec les garanties prévues par le RGPD.</li>
+        <li><strong>Prestataires techniques :</strong> Google Firebase (gestion des demandes et stockage privé des fichiers). Google peut traiter certaines données hors de l'Union européenne, avec les garanties prévues par le RGPD.</li>
         <li><strong>Vos droits :</strong> accès, rectification, effacement et opposition, en vous adressant au comptoir ou au contact ci-dessus. Vous pouvez aussi saisir la CNIL (cnil.fr).</li>
       </ul>
     </details>
@@ -186,7 +186,8 @@
 
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-  import { getFirestore, collection, addDoc, serverTimestamp, Timestamp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+  import { getFirestore, collection, doc, setDoc, serverTimestamp, Timestamp, Bytes } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+  import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 
   const firebaseConfig = {
     apiKey: "AIzaSyAQiTjxoiZ9z3hUZXQcvOcnvgZs88qhkPs",
@@ -197,13 +198,13 @@
     appId: "1:324321609420:web:2e6508afbc1b5774642469"
   };
 
-  const IMGBB_API_KEY = "cd2eb3a46f81b6a1f5f241c97d21a0c3";
   const PRIX = { nb: 0.40, couleur: 0.90 };
   // Durée de conservation des fichiers et des demandes (24 h)
   const RETENTION_SECONDS = 24 * 60 * 60;
 
   const app = initializeApp(firebaseConfig);
   const db = getFirestore(app);
+  const auth = getAuth(app);
 
   const fileInput    = document.getElementById('fileInput');
   const fileDrop     = document.getElementById('fileDrop');
@@ -302,72 +303,31 @@
 
   document.getElementById('prenom').addEventListener('input', function() { this.style.borderColor = ''; });
 
-  // ── Upload ImgBB ──
-  // Upload image → ImgBB (avec deleteURL)
-  function uploadToImgBB(file, onProgress) {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        const base64 = reader.result.split(',')[1];
-        const formData = new FormData();
-        formData.append('image', base64);
-        formData.append('name', file.name);
+  // ── Envoi des fichiers dans Firestore (gratuit sur le plan Spark) ──
+  // Chaque fichier est découpé en morceaux de 900 Ko, rangés dans impressions/{id}/morceaux.
+  // Ils sont privés (seul le comptoir les lit, voir firestore.rules) et supprimés sous 24 h.
+  const MAX_FILE_BYTES = 15 * 1024 * 1024;
+  const CHUNK_BYTES = 900 * 1024;
 
-        const xhr = new XMLHttpRequest();
-        // expiration : ImgBB supprime l'image automatiquement après ce délai (secondes)
-        xhr.open('POST', 'https://api.imgbb.com/1/upload?key=' + IMGBB_API_KEY + '&expiration=' + RETENTION_SECONDS);
-        xhr.upload.onprogress = (e) => {
-          if (e.lengthComputable && onProgress) onProgress(e.loaded / e.total);
-        };
-        xhr.onload = () => {
-          try {
-            const res = JSON.parse(xhr.responseText);
-            if (xhr.status === 200) resolve({ url: res.data.url, deleteURL: res.data.delete_url || null });
-            else reject(new Error(res.error ? res.error.message : 'Erreur upload'));
-          } catch(e) { reject(e); }
-        };
-        xhr.onerror = () => reject(new Error('Erreur réseau'));
-        xhr.send(formData);
-      };
-      reader.onerror = () => reject(new Error('Erreur lecture fichier'));
-      reader.readAsDataURL(file);
-    });
-  }
-
-  // Upload PDF → Uploadcare (sans compression, qualité préservée, taille illimitée)
-  // UPLOADCARE_STORE = 0 : le fichier n'est jamais stocké durablement,
-  // Uploadcare le supprime automatiquement 24 h après l'envoi.
-  function uploadToUploadcare(file, onProgress) {
-    return new Promise((resolve, reject) => {
-      const formData = new FormData();
-      formData.append('UPLOADCARE_PUB_KEY', '5e604eed62404acc8459');
-      formData.append('UPLOADCARE_STORE', '0');
-      formData.append('file', file);
-
-      const xhr = new XMLHttpRequest();
-      xhr.open('POST', 'https://upload.uploadcare.com/base/');
-      xhr.upload.onprogress = (e) => {
-        if (e.lengthComputable && onProgress) onProgress(e.loaded / e.total);
-      };
-      xhr.onload = () => {
-        try {
-          const res = JSON.parse(xhr.responseText);
-          if (xhr.status === 200 && res.file) {
-            const url = 'https://22i7gudqk3.ucarecd.net/' + res.file + '/' + file.name;
-            resolve({ url: url, deleteURL: null, ucareId: res.file });
-          } else reject(new Error('Erreur upload Uploadcare'));
-        } catch(e) { reject(e); }
-      };
-      xhr.onerror = () => reject(new Error('Erreur réseau'));
-      xhr.send(formData);
-    });
-  }
-
-  // Sélectionne automatiquement le bon service selon le type de fichier
-  function uploadFile(file, onProgress) {
+  function contentTypeFor(file) {
+    if (file.type) return file.type;
     const ext = file.name.split('.').pop().toLowerCase();
-    if (ext === 'pdf') return uploadToUploadcare(file, onProgress);
-    return uploadToImgBB(file, onProgress);
+    if (ext === 'pdf') return 'application/pdf';
+    if (ext === 'png') return 'image/png';
+    return 'image/jpeg';
+  }
+
+  async function uploadFile(file, jobRef, fileIndex, ownerUid, expireAt, onProgress) {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const count = Math.max(1, Math.ceil(bytes.length / CHUNK_BYTES));
+    for (let c = 0; c < count; c++) {
+      const part = bytes.subarray(c * CHUNK_BYTES, (c + 1) * CHUNK_BYTES);
+      await setDoc(doc(jobRef, "morceaux", `${fileIndex}-${c}`), {
+        ownerUid, f: fileIndex, c, data: Bytes.fromUint8Array(part), expireAt
+      });
+      if (onProgress) onProgress((c + 1) / count);
+    }
+    return count;
   }
 
   // ── Envoi ──
@@ -379,6 +339,8 @@
       return;
     }
     if (selectedFiles.length === 0) return;
+    const tooBig = selectedFiles.find(f => f.file.size > MAX_FILE_BYTES);
+    if (tooBig) { alert(`« ${tooBig.file.name} » dépasse 15 Mo. Merci d'envoyer un fichier plus léger.`); return; }
 
     submitBtn.disabled = true;
     uploadingMsg.style.display = 'block';
@@ -390,22 +352,29 @@
       const totalPages = selectedFiles.reduce((sum, f) => sum + f.pages, 0);
       const prix = (totalPages * PRIX[type]).toFixed(2);
 
+      // Connexion anonyme : obligatoire pour envoyer des fichiers et créer la demande
+      const user = auth.currentUser || (await signInAnonymously(auth)).user;
+      const jobRef = doc(collection(db, "impressions"));
+      // Date d'expiration : utilisée par la purge du comptoir et par la règle TTL Firestore
+      const expireAt = Timestamp.fromMillis(Date.now() + RETENTION_SECONDS * 1000);
+
       // Upload tous les fichiers
       const uploads = [];
       for (let i = 0; i < selectedFiles.length; i++) {
         const item = selectedFiles[i];
         uploadingMsg.textContent = `⏳ Envoi ${i + 1}/${selectedFiles.length} — ${item.file.name}`;
-        const url = await uploadFile(item.file, (p) => {
+        const chunks = await uploadFile(item.file, jobRef, i, user.uid, expireAt, (p) => {
           const global = ((i + p) / selectedFiles.length) * 100;
           progressFill.style.width = global + '%';
         });
-        uploads.push({ fileName: item.file.name, fileURL: url.url || null, base64: url.base64 || null, deleteURL: url.deleteURL || null, pages: item.pages });
+        uploads.push({ fileName: item.file.name, contentType: contentTypeFor(item.file), size: item.file.size, chunks, pages: item.pages });
       }
 
       progressFill.style.width = '100%';
 
       // Enregistrement Firestore
-      await addDoc(collection(db, "impressions"), {
+      await setDoc(jobRef, {
+        ownerUid: user.uid,
         prenom,
         type,
         fichiers: uploads,
@@ -415,7 +384,7 @@
         createdAt: serverTimestamp(),
         // Date d'expiration : utilisée par la purge automatique du comptoir
         // et par une règle TTL Firestore (champ "expireAt").
-        expireAt: Timestamp.fromMillis(Date.now() + RETENTION_SECONDS * 1000)
+        expireAt
       });
 
       formCard.style.display = 'none';

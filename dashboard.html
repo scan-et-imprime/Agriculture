@@ -231,10 +231,12 @@
   <div class="login-logo">Scan & Imprime</div>
   <div class="login-tagline">Dashboard opérateur</div>
   <div class="login-box">
-    <label class="login-label">Mot de passe</label>
-    <input type="password" class="login-input" id="loginInput" placeholder="••••••••" />
-    <button class="login-btn" onclick="doLogin()">Accéder au dashboard</button>
-    <div class="login-error" id="loginError">Mot de passe incorrect</div>
+    <label class="login-label" for="loginEmail">E-mail</label>
+    <input type="email" class="login-input" id="loginEmail" placeholder="vous@exemple.fr" autocomplete="username" />
+    <label class="login-label" for="loginInput">Mot de passe</label>
+    <input type="password" class="login-input" id="loginInput" placeholder="••••••••" autocomplete="current-password" />
+    <button class="login-btn" id="loginBtn" onclick="doLogin()">Accéder au dashboard</button>
+    <div class="login-error" id="loginError">E-mail ou mot de passe incorrect</div>
   </div>
 </div>
 
@@ -367,31 +369,37 @@
 
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script>
-  // ── Auth simple (hors module, toujours disponible) ──
-  const DASHBOARD_PASSWORD = "scanimprime2024";
-
-  // Session mémorisée 12 h dans ce navigateur (évite de se reconnecter à chaque F5)
-  const SESSION_KEY = 'si_session_until';
-  const SESSION_DURATION_MS = 12 * 60 * 60 * 1000;
-
+  // ── Connexion : Firebase Auth (e-mail + mot de passe), gérée par le module plus bas ──
+  // Plus aucun mot de passe dans le code. Firebase garde la session ouverte après un F5.
   function showApp() {
     document.getElementById('loginScreen').classList.add('hidden');
     document.getElementById('app').classList.add('visible');
     if (window.loadClients) window.loadClients();
   }
-
-  function hasValidSession() {
-    const until = parseInt(localStorage.getItem(SESSION_KEY) || '0', 10);
-    return until > Date.now();
+  function showLogin(message) {
+    document.getElementById('loginScreen').classList.remove('hidden');
+    document.getElementById('app').classList.remove('visible');
+    const err = document.getElementById('loginError');
+    if (message) { err.textContent = message; err.style.display = 'block'; }
   }
 
-  window.doLogin = function() {
+  window.doLogin = async function() {
+    const btn = document.getElementById('loginBtn');
+    const email = document.getElementById('loginEmail').value.trim();
     const pwd = document.getElementById('loginInput').value;
-    if (pwd === DASHBOARD_PASSWORD) {
-      localStorage.setItem(SESSION_KEY, String(Date.now() + SESSION_DURATION_MS));
-      showApp();
-    } else {
-      document.getElementById('loginError').style.display = 'block';
+    document.getElementById('loginError').style.display = 'none';
+    if (!window.siLogin) { showLogin('Chargement en cours, réessayez dans un instant.'); return; }
+    btn.disabled = true;
+    try {
+      await window.siLogin(email, pwd);
+    } catch (e) {
+      console.error(e);
+      showLogin(e.message === 'not-operator'
+        ? "Ce compte n'a pas accès au dashboard opérateur"
+        : 'E-mail ou mot de passe incorrect');
+    } finally {
+      btn.disabled = false;
+      document.getElementById('loginInput').value = '';
     }
   };
 
@@ -399,11 +407,9 @@
     if (e.key === 'Enter') window.doLogin();
   });
 
-  window.doLogout = function() {
-    localStorage.removeItem(SESSION_KEY);
-    document.getElementById('loginScreen').classList.remove('hidden');
-    document.getElementById('app').classList.remove('visible');
-    document.getElementById('loginInput').value = '';
+  window.doLogout = async function() {
+    if (window.siLogout) await window.siLogout();
+    showLogin();
   };
 
   // ── Liste des commerces : stockée en ligne (Firestore), chargée par le module plus bas ──
@@ -536,14 +542,12 @@
     body.classList.toggle('open');
   };
 
-  // Session encore valide : on saute l'écran de connexion
-  if (hasValidSession()) showApp();
 </script>
 
 <script type="module">
   import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-  import { getFirestore, collection, query, orderBy, getDocs, onSnapshot, doc, setDoc, deleteDoc } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
-  import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+  import { getFirestore, collection, query, orderBy, getDocs, getDoc, onSnapshot, doc, setDoc, deleteDoc } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+  import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 
   // ── Liste des commerces en ligne ──
   // Stockée dans la collection "commerces" du projet Firebase principal, pour la retrouver
@@ -556,10 +560,65 @@
   const LOCAL_KEY = 'si_clients'; // ancienne liste locale, gardée comme copie de secours
   const dirApp = getApps().find(a => a.name === 'directory') || initializeApp(DIRECTORY_CONFIG, 'directory');
   const dirDb = getFirestore(dirApp);
-  let dirReady = null;
+  const dirAuth = getAuth(dirApp);
+
+  // ── Connexion opérateur ──
+  // Le compte doit exister dans Firebase Auth de chaque projet, avec un document
+  // staff/{uid} { role: "operateur" } (voir SECURITE.md). Le mot de passe n'est gardé
+  // qu'en mémoire, le temps d'ouvrir la session des projets des commerces.
+  let sessionCreds = null;
+
+  async function isOperator(db, uid) {
+    const snap = await getDoc(doc(db, 'staff', uid));
+    return snap.exists() && snap.data().role === 'operateur';
+  }
+
+  window.siLogin = async function(email, pwd) {
+    // Mémorisé avant la connexion : onAuthStateChanged lance le chargement des commerces aussitôt
+    sessionCreds = { email, pwd };
+    try {
+      const cred = await signInWithEmailAndPassword(dirAuth, email, pwd);
+      if (!(await isOperator(dirDb, cred.user.uid))) {
+        await signOut(dirAuth);
+        throw new Error('not-operator');
+      }
+    } catch (e) {
+      sessionCreds = null;
+      throw e;
+    }
+    // onAuthStateChanged ci-dessous affiche le dashboard
+  };
+
+  window.siLogout = async function() {
+    sessionCreds = null;
+    globalUnsubscribes.forEach(u => { try { u(); } catch {} });
+    globalUnsubscribes = [];
+    await Promise.all(getApps().map(a => signOut(getAuth(a)).catch(() => {})));
+  };
+
+  onAuthStateChanged(dirAuth, async (user) => {
+    if (!user || user.isAnonymous) {
+      if (user) await signOut(dirAuth);
+      showLogin();
+      return;
+    }
+    try {
+      if (!(await isOperator(dirDb, user.uid))) { await signOut(dirAuth); showLogin("Ce compte n'a pas accès au dashboard opérateur"); return; }
+    } catch (e) { console.error(e); showLogin('Connexion impossible, vérifiez internet.'); return; }
+    showApp();
+  });
+
   function ensureDirAuth() {
-    if (!dirReady) dirReady = signInAnonymously(getAuth(dirApp)).catch(e => { dirReady = null; throw e; });
-    return dirReady;
+    if (!dirAuth.currentUser || dirAuth.currentUser.isAnonymous) throw new Error('not-signed-in');
+  }
+
+  // Ouvre la session de l'opérateur sur le projet Firebase d'un commerce
+  async function ensureClientAuth(fbApp) {
+    const a = getAuth(fbApp);
+    await a.authStateReady();
+    if (a.currentUser && !a.currentUser.isAnonymous) return;
+    if (!sessionCreds) throw new Error('reauth');
+    await signInWithEmailAndPassword(a, sessionCreds.email, sessionCreds.pwd);
   }
 
   function getClients() { return window.siClients || []; }
@@ -729,13 +788,15 @@
         const fbApp = existing || initializeApp(fbConfig, appName);
         const db = getFirestore(fbApp);
 
-        const showError = () => {
-          document.getElementById('status-' + client.id).textContent = 'Erreur';
+        const showError = (e) => {
+          console.error(e);
+          document.getElementById('status-' + client.id).textContent =
+            e && e.message === 'reauth' ? 'Reconnexion requise' : 'Erreur';
           document.getElementById('status-' + client.id).className = 'status-pill inactive';
         };
 
-        // Les règles Firestore exigent une connexion (comme au comptoir)
-        signInAnonymously(getAuth(fbApp)).then(() => {
+        // Les règles Firestore réservent la lecture aux comptes du commerce et à l'opérateur
+        ensureClientAuth(fbApp).then(() => {
         const unsub = onSnapshot(collection(db, "stats"), (snapshot) => {
           const statsDocs = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
           const stats = computeClientStats(statsDocs);
@@ -784,8 +845,6 @@
     document.getElementById('gImprMois').textContent = totalImprMois;
   }
 
-  // Session déjà ouverte (F5) : charger les commerces
-  if (document.getElementById('app').classList.contains('visible')) window.loadClients();
 </script>
 </body>
 </html>
