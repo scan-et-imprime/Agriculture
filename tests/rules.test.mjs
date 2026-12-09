@@ -1,13 +1,11 @@
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
 import { readFileSync } from 'fs';
-import { doc, setDoc, getDoc, getDocs, collection, updateDoc, deleteDoc, serverTimestamp, Timestamp, increment } from 'firebase/firestore';
-import { ref, uploadBytes, getBytes, deleteObject } from 'firebase/storage';
+import { doc, setDoc, getDoc, getDocs, collection, updateDoc, deleteDoc, serverTimestamp, Timestamp, increment, Bytes } from 'firebase/firestore';
 // Lancer depuis tests/ : npm install puis npm test (Java requis pour les émulateurs)
 const R = process.argv[2] || '..';
 const env = await initializeTestEnvironment({
   projectId: 'demo-si',
   firestore: { rules: readFileSync(R + '/firestore.rules', 'utf8'), host: '127.0.0.1', port: 8080 },
-  storage: { rules: readFileSync(R + '/storage.rules', 'utf8'), host: '127.0.0.1', port: 9199 },
 });
 await env.withSecurityRulesDisabled(async c => {
   await setDoc(doc(c.firestore(), 'staff/comptoir1'), { role: 'comptoir' });
@@ -20,7 +18,7 @@ const anonB = env.authenticatedContext('anonB', { firebase: { sign_in_provider: 
 const unauth = env.unauthenticatedContext();
 const staff = env.authenticatedContext('comptoir1');
 const op = env.authenticatedContext('op1');
-const job = (uid, extra = {}) => ({ ownerUid: uid, prenom: 'Marie', type: 'nb', fichiers: [{ fileName: 'a.pdf', storagePath: `uploads/${uid}/j1/0-a.pdf`, pages: 2 }], totalPages: 2, prix: 0.8, statut: 'en_attente', createdAt: serverTimestamp(), expireAt: Timestamp.fromMillis(Date.now() + 24 * 3600e3), ...extra });
+const job = (uid, extra = {}) => ({ ownerUid: uid, prenom: 'Marie', type: 'nb', fichiers: [{ fileName: 'a.pdf', contentType: 'application/pdf', size: 4, chunks: 1, pages: 2 }], totalPages: 2, prix: 0.8, statut: 'en_attente', createdAt: serverTimestamp(), expireAt: Timestamp.fromMillis(Date.now() + 24 * 3600e3), ...extra });
 let n = 0, fail = 0;
 async function t(name, p) { n++; try { await p; console.log('ok  ', name); } catch (e) { fail++; console.log('FAIL', name, e.message); } }
 const af = anon.firestore();
@@ -52,18 +50,22 @@ await t('anon ne lit pas les stats', assertFails(getDocs(collection(af, 'stats')
 await t('anon ne gonfle pas les stats', assertFails(inc(anon)));
 await t('comptoir ne met pas de donnée perso dans stats', assertFails(setDoc(doc(staff.firestore(), 'stats/2026-12-09'), { ca: 1, count: 1, pages: 1, prenom: 'Marie' })));
 await t('comptoir ne supprime pas les stats', assertFails(deleteDoc(doc(staff.firestore(), 'stats/2026-12-08'))));
-// Storage
-const pdf = new Uint8Array([37, 80, 68, 70]);
-const as = anon.storage();
-await t('anon dépose un PDF dans son dossier', assertSucceeds(uploadBytes(ref(as, 'uploads/anonA/j1/0-a.pdf'), pdf, { contentType: 'application/pdf' })));
-await t('anon ne dépose pas chez un autre', assertFails(uploadBytes(ref(as, 'uploads/anonB/j1/0-a.pdf'), pdf, { contentType: 'application/pdf' })));
-await t('anon ne dépose pas un .exe', assertFails(uploadBytes(ref(as, 'uploads/anonA/j1/1-x.exe'), pdf, { contentType: 'application/x-msdownload' })));
-await t('anon ne remplace pas un fichier', assertFails(uploadBytes(ref(as, 'uploads/anonA/j1/0-a.pdf'), pdf, { contentType: 'application/pdf' })));
-await t('anon ne relit pas le fichier', assertFails(getBytes(ref(as, 'uploads/anonA/j1/0-a.pdf'))));
-await t('autre anon ne lit pas', assertFails(getBytes(ref(anonB.storage(), 'uploads/anonA/j1/0-a.pdf'))));
-await t('non connecté ne dépose pas', assertFails(uploadBytes(ref(unauth.storage(), 'uploads/x/j1/0-a.pdf'), pdf, { contentType: 'application/pdf' })));
-await t('comptoir lit le fichier', assertSucceeds(getBytes(ref(staff.storage(), 'uploads/anonA/j1/0-a.pdf'))));
-await t('comptoir supprime le fichier', assertSucceeds(deleteObject(ref(staff.storage(), 'uploads/anonA/j1/0-a.pdf'))));
+// Morceaux de fichiers (plan Spark)
+const exp = () => Timestamp.fromMillis(Date.now() + 24 * 3600e3);
+const chunk = (uid, extra = {}) => ({ ownerUid: uid, f: 0, c: 0, data: Bytes.fromUint8Array(new Uint8Array([37, 80, 68, 70])), expireAt: exp(), ...extra });
+await t('anon dépose un morceau avant la demande', assertSucceeds(setDoc(doc(af, 'impressions/j9/morceaux/0-0'), chunk('anonA'))));
+await t('anon ne remplace pas un morceau', assertFails(setDoc(doc(af, 'impressions/j9/morceaux/0-0'), chunk('anonA'))));
+await t('anon ne relit pas un morceau', assertFails(getDoc(doc(af, 'impressions/j9/morceaux/0-0'))));
+await t('anon ne liste pas les morceaux', assertFails(getDocs(collection(af, 'impressions/j9/morceaux'))));
+await t('anon ne dépose pas au nom d\'un autre', assertFails(setDoc(doc(af, 'impressions/j9/morceaux/0-1'), chunk('anonB', { c: 1 }))));
+await t('nom du morceau incohérent refusé', assertFails(setDoc(doc(af, 'impressions/j9/morceaux/0-5'), chunk('anonA', { c: 1 }))));
+await t('morceau trop gros refusé', assertFails(setDoc(doc(af, 'impressions/j9/morceaux/0-2'), chunk('anonA', { c: 2, data: Bytes.fromUint8Array(new Uint8Array(950 * 1024)) }))));
+await t('champ en trop refusé', assertFails(setDoc(doc(af, 'impressions/j9/morceaux/0-3'), chunk('anonA', { c: 3, x: 1 }))));
+await t('non connecté ne dépose pas', assertFails(setDoc(doc(unauth.firestore(), 'impressions/j9/morceaux/0-4'), chunk('x', { c: 4 }))));
+await t('anon crée la demande ensuite', assertSucceeds(setDoc(doc(af, 'impressions/j9'), job('anonA'))));
+await t('pas de morceau ajouté après la demande', assertFails(setDoc(doc(af, 'impressions/j9/morceaux/1-0'), chunk('anonA', { f: 1 }))));
+await t('comptoir lit les morceaux', assertSucceeds(getDocs(collection(staff.firestore(), 'impressions/j9/morceaux'))));
+await t('comptoir supprime un morceau', assertSucceeds(deleteDoc(doc(staff.firestore(), 'impressions/j9/morceaux/0-0'))));
 await env.cleanup();
 console.log(`${n - fail}/${n} tests OK`);
 process.exit(fail ? 1 : 0);

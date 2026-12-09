@@ -186,9 +186,8 @@
 
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-  import { getFirestore, collection, doc, setDoc, serverTimestamp, Timestamp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+  import { getFirestore, collection, doc, setDoc, serverTimestamp, Timestamp, Bytes } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
   import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
-  import { getStorage, ref, uploadBytesResumable } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-storage.js";
 
   const firebaseConfig = {
     apiKey: "AIzaSyAQiTjxoiZ9z3hUZXQcvOcnvgZs88qhkPs",
@@ -206,7 +205,6 @@
   const app = initializeApp(firebaseConfig);
   const db = getFirestore(app);
   const auth = getAuth(app);
-  const storage = getStorage(app);
 
   const fileInput    = document.getElementById('fileInput');
   const fileDrop     = document.getElementById('fileDrop');
@@ -305,10 +303,11 @@
 
   document.getElementById('prenom').addEventListener('input', function() { this.style.borderColor = ''; });
 
-  // ── Upload Firebase Storage ──
-  // Les fichiers sont privés : seuls les comptes du comptoir peuvent les lire (voir storage.rules).
-  // Ils sont rangés sous uploads/{uid anonyme}/{id de la demande}/ et supprimés sous 24 h.
-  const MAX_FILE_BYTES = 50 * 1024 * 1024;
+  // ── Envoi des fichiers dans Firestore (gratuit sur le plan Spark) ──
+  // Chaque fichier est découpé en morceaux de 900 Ko, rangés dans impressions/{id}/morceaux.
+  // Ils sont privés (seul le comptoir les lit, voir firestore.rules) et supprimés sous 24 h.
+  const MAX_FILE_BYTES = 15 * 1024 * 1024;
+  const CHUNK_BYTES = 900 * 1024;
 
   function contentTypeFor(file) {
     if (file.type) return file.type;
@@ -318,14 +317,17 @@
     return 'image/jpeg';
   }
 
-  function uploadFile(file, path, onProgress) {
-    return new Promise((resolve, reject) => {
-      const task = uploadBytesResumable(ref(storage, path), file, { contentType: contentTypeFor(file) });
-      task.on('state_changed',
-        (snap) => { if (onProgress && snap.totalBytes) onProgress(snap.bytesTransferred / snap.totalBytes); },
-        reject,
-        () => resolve(path));
-    });
+  async function uploadFile(file, jobRef, fileIndex, ownerUid, expireAt, onProgress) {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const count = Math.max(1, Math.ceil(bytes.length / CHUNK_BYTES));
+    for (let c = 0; c < count; c++) {
+      const part = bytes.subarray(c * CHUNK_BYTES, (c + 1) * CHUNK_BYTES);
+      await setDoc(doc(jobRef, "morceaux", `${fileIndex}-${c}`), {
+        ownerUid, f: fileIndex, c, data: Bytes.fromUint8Array(part), expireAt
+      });
+      if (onProgress) onProgress((c + 1) / count);
+    }
+    return count;
   }
 
   // ── Envoi ──
@@ -338,7 +340,7 @@
     }
     if (selectedFiles.length === 0) return;
     const tooBig = selectedFiles.find(f => f.file.size > MAX_FILE_BYTES);
-    if (tooBig) { alert(`« ${tooBig.file.name} » dépasse 50 Mo. Merci d'envoyer un fichier plus léger.`); return; }
+    if (tooBig) { alert(`« ${tooBig.file.name} » dépasse 15 Mo. Merci d'envoyer un fichier plus léger.`); return; }
 
     submitBtn.disabled = true;
     uploadingMsg.style.display = 'block';
@@ -353,19 +355,19 @@
       // Connexion anonyme : obligatoire pour envoyer des fichiers et créer la demande
       const user = auth.currentUser || (await signInAnonymously(auth)).user;
       const jobRef = doc(collection(db, "impressions"));
+      // Date d'expiration : utilisée par la purge du comptoir et par la règle TTL Firestore
+      const expireAt = Timestamp.fromMillis(Date.now() + RETENTION_SECONDS * 1000);
 
       // Upload tous les fichiers
       const uploads = [];
       for (let i = 0; i < selectedFiles.length; i++) {
         const item = selectedFiles[i];
         uploadingMsg.textContent = `⏳ Envoi ${i + 1}/${selectedFiles.length} — ${item.file.name}`;
-        const safeName = item.file.name.replace(/[^\w.\-]+/g, '_').slice(-100);
-        const path = `uploads/${user.uid}/${jobRef.id}/${i}-${safeName}`;
-        await uploadFile(item.file, path, (p) => {
+        const chunks = await uploadFile(item.file, jobRef, i, user.uid, expireAt, (p) => {
           const global = ((i + p) / selectedFiles.length) * 100;
           progressFill.style.width = global + '%';
         });
-        uploads.push({ fileName: item.file.name, storagePath: path, pages: item.pages });
+        uploads.push({ fileName: item.file.name, contentType: contentTypeFor(item.file), size: item.file.size, chunks, pages: item.pages });
       }
 
       progressFill.style.width = '100%';
@@ -382,7 +384,7 @@
         createdAt: serverTimestamp(),
         // Date d'expiration : utilisée par la purge automatique du comptoir
         // et par une règle TTL Firestore (champ "expireAt").
-        expireAt: Timestamp.fromMillis(Date.now() + RETENTION_SECONDS * 1000)
+        expireAt
       });
 
       formCard.style.display = 'none';

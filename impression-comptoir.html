@@ -150,7 +150,6 @@
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
   import { getFirestore, collection, orderBy, onSnapshot, doc, updateDoc, deleteDoc, getDocs, serverTimestamp, query, getDoc, setDoc, increment } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
   import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
-  import { getStorage, ref, getDownloadURL, deleteObject } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-storage.js";
 
   const firebaseConfig = {
     apiKey: "AIzaSyAQiTjxoiZ9z3hUZXQcvOcnvgZs88qhkPs",
@@ -164,7 +163,6 @@
   const app  = initializeApp(firebaseConfig);
   const db   = getFirestore(app);
   const auth = getAuth(app);
-  const storage = getStorage(app);
 
   // ── Éléments ──
   const pinScreen   = document.getElementById('pinScreen');
@@ -271,12 +269,25 @@
     purgeTimer = setInterval(purgeExpiredJobs, 60 * 60 * 1000); // toutes les heures
   });
 
-  // Ouvre un fichier client : lien temporaire demandé à Firebase Storage
-  window.openFile = async (path) => {
+  // Ouvre un fichier client : ses morceaux sont lus dans Firestore puis réassemblés
+  async function getChunks(jobId) {
+    return (await getDocs(collection(db, "impressions", jobId, "morceaux"))).docs;
+  }
+
+  window.openFile = async (jobId, fileIndex) => {
     const win = window.open('', '_blank');
     try {
-      const url = await getDownloadURL(ref(storage, path));
+      const job = jobs[jobId];
+      const meta = (job && job.fichiers || [])[fileIndex];
+      const parts = (await getChunks(jobId))
+        .map(d => d.data())
+        .filter(d => d.f === fileIndex)
+        .sort((x, y) => x.c - y.c);
+      if (!meta || parts.length === 0 || parts.length !== meta.chunks) throw new Error('missing');
+      const blob = new Blob(parts.map(p => p.data.toUint8Array()), { type: meta.contentType || 'application/octet-stream' });
+      const url = URL.createObjectURL(blob);
       if (win) win.location.href = url; else window.location.href = url;
+      setTimeout(() => URL.revokeObjectURL(url), 10 * 60 * 1000);
     } catch (e) {
       console.error(e);
       if (win) win.close();
@@ -284,12 +295,10 @@
     }
   };
 
-  // Supprime les fichiers Storage d'une demande (ignore ceux déjà supprimés)
-  async function deleteJobFiles(data) {
-    for (const f of (data.fichiers || [])) {
-      if (!f.storagePath) continue;
-      try { await deleteObject(ref(storage, f.storagePath)); }
-      catch (e) { if (e.code !== 'storage/object-not-found') console.error(e); }
+  // Supprime les morceaux de fichiers d'une demande
+  async function deleteJobFiles(jobId) {
+    for (const d of await getChunks(jobId)) {
+      await deleteDoc(d.ref);
     }
   }
 
@@ -364,9 +373,9 @@
     const prix = Number(job.prix) || (totalPages * (job.type === 'couleur' ? 0.90 : 0.40));
     const deleted = job.files_deleted;
 
-    const filesHTML = fichiers.map(f => {
-      const link = f.storagePath
-        ? `<a href="#" data-path="${esc(f.storagePath)}" onclick="openFile(this.dataset.path); return false;">📎 ${esc(f.fileName)}</a>`
+    const filesHTML = fichiers.map((f, i) => {
+      const link = f.chunks
+        ? `<a href="#" onclick="openFile('${job.id}', ${i}); return false;">📎 ${esc(f.fileName)}</a>`
         : `<a href="${esc(f.fileURL)}" target="_blank" rel="noopener">📎 ${esc(f.fileName)}</a>`;
       return `
       <div class="job-file${deleted ? ' deleted' : ''}">
@@ -455,9 +464,8 @@
   };
 
   // ── Purge automatique (RGPD) ──
-  // Supprime les demandes Firestore (prénom, liens) de plus de 24 h et leurs fichiers Storage.
-  // Filets de sécurité si le comptoir reste fermé : règle TTL Firestore sur "expireAt"
-  // et règle de cycle de vie du bucket (voir SECURITE.md).
+  // Supprime les demandes Firestore (prénom, fichiers) de plus de 24 h, morceaux de fichiers compris.
+  // Filet de sécurité si le comptoir reste fermé : règles TTL Firestore sur "expireAt" (voir SECURITE.md).
   const RETENTION_MS = 24 * 60 * 60 * 1000;
   async function purgeExpiredJobs() {
     try {
@@ -468,7 +476,7 @@
         const expireAt = data.expireAt ? data.expireAt.toMillis()
           : (data.createdAt ? data.createdAt.toMillis() + RETENTION_MS : null);
         if (expireAt !== null && expireAt <= now) {
-          await deleteJobFiles(data);
+          await deleteJobFiles(docSnap.id);
           await deleteDoc(doc(db, "impressions", docSnap.id));
         }
       }
@@ -486,7 +494,7 @@
       const snapshot = await getDocs(collection(db, "impressions"));
       let count = 0;
       for (const docSnap of snapshot.docs) {
-        await deleteJobFiles(docSnap.data());
+        await deleteJobFiles(docSnap.id);
         await deleteDoc(doc(db, "impressions", docSnap.id));
         count++;
       }
