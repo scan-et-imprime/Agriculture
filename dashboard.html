@@ -383,6 +383,19 @@
     if (message) { err.textContent = message; err.style.display = 'block'; }
   }
 
+  // Message clair selon la cause de l'échec de connexion
+  function loginErrorMessage(e, noAccessMsg) {
+    const code = (e && (e.code || e.message)) || '';
+    if (code === 'not-operator' || code === 'not-staff') return noAccessMsg;
+    if (/invalid-credential|wrong-password|user-not-found|invalid-email|invalid-login/.test(code)) return 'E-mail ou mot de passe incorrect';
+    if (/too-many-requests/.test(code)) return 'Trop de tentatives : réessayez dans quelques minutes';
+    if (/user-disabled/.test(code)) return 'Ce compte est désactivé';
+    if (/operation-not-allowed/.test(code)) return "La connexion par e-mail n'est pas activée dans Firebase";
+    if (/network-request-failed|unavailable/.test(code)) return 'Pas de connexion internet';
+    if (/permission-denied/.test(code)) return 'Accès refusé par les règles Firestore : vérifiez qu\'elles sont publiées';
+    return 'Connexion impossible (' + code + ')';
+  }
+
   window.doLogin = async function() {
     const btn = document.getElementById('loginBtn');
     const email = document.getElementById('loginEmail').value.trim();
@@ -394,9 +407,7 @@
       await window.siLogin(email, pwd);
     } catch (e) {
       console.error(e);
-      showLogin(e.message === 'not-operator'
-        ? "Ce compte n'a pas accès au dashboard opérateur"
-        : 'E-mail ou mot de passe incorrect');
+      showLogin(loginErrorMessage(e, "Ce compte n'a pas accès au dashboard opérateur"));
     } finally {
       btn.disabled = false;
       document.getElementById('loginInput').value = '';
@@ -584,6 +595,7 @@
       }
     } catch (e) {
       sessionCreds = null;
+      await signOut(dirAuth).catch(() => {});
       throw e;
     }
     // onAuthStateChanged ci-dessous affiche le dashboard
@@ -604,7 +616,7 @@
     }
     try {
       if (!(await isOperator(dirDb, user.uid))) { await signOut(dirAuth); showLogin("Ce compte n'a pas accès au dashboard opérateur"); return; }
-    } catch (e) { console.error(e); showLogin('Connexion impossible, vérifiez internet.'); return; }
+    } catch (e) { console.error(e); await signOut(dirAuth).catch(() => {}); showLogin(loginErrorMessage(e, "Ce compte n'a pas accès au dashboard opérateur")); return; }
     showApp();
   });
 
