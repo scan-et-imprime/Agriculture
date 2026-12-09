@@ -154,6 +154,8 @@
     .btn-delete:hover { background: #fdf0ee; }
     .btn-suspend { padding: 0.5rem 0.8rem; background: transparent; color: #8a6d1f; border: 1px solid #e8d48a; border-radius: 5px; font-size: 0.78rem; cursor: pointer; font-family: 'DM Sans', sans-serif; }
     .btn-suspend:hover { background: #fffbf0; }
+    .btn-suspend.btn-edit { color: var(--black); border-color: var(--border); }
+    .btn-suspend.btn-edit:hover { background: var(--light); }
     .btn-suspend.suspended { color: var(--accent); border-color: var(--accent); }
     .status-pill.suspended { background: #fdf3f2; color: var(--red); }
     .del-option { display: flex; gap: 0.6rem; align-items: flex-start; padding: 0.8rem; border: 1px solid var(--border); border-radius: 6px; margin-bottom: 0.6rem; cursor: pointer; font-size: 0.85rem; line-height: 1.5; }
@@ -304,7 +306,7 @@
 <!-- Modal ajout client -->
 <div class="modal-overlay" id="modalOverlay">
   <div class="modal">
-    <h2>Nouveau client</h2>
+    <h2 id="clientModalTitle">Nouveau client</h2>
     <div class="modal-field">
       <label>Nom de l'établissement</label>
       <input type="text" id="newNom" placeholder="Ex : Tabac de la Gare" />
@@ -471,10 +473,32 @@
   }
 
   // ── Modal ──
+  // Modification d'une fiche existante : même fenêtre que l'ajout, pré-remplie
+  let editingId = null;
+  const CLIENT_FIELDS = { newNom: 'nom', newProjectId: 'projectId', newApiKey: 'apiKey', newClientUrl: 'clientUrl',
+    newComptoirUrl: 'comptoirUrl', newMontant: 'montantMensuel', newNote: 'noteInterne', newDateDebut: 'dateDebut',
+    newDateRenouvellement: 'dateRenouvellement', newPlan: 'plan', newStatutAbo: 'statutAbonnement' };
+  window.openEditModal = function(id) {
+    const client = getClients().find(c => c.id === id);
+    if (!client) return;
+    editingId = id;
+    Object.entries(CLIENT_FIELDS).forEach(([field, key]) => {
+      const v = client[key];
+      document.getElementById(field).value = (v === null || v === undefined) ? '' : v;
+    });
+    if (!client.statutAbonnement) document.getElementById('newStatutAbo').value = 'gratuit';
+    document.getElementById('clientModalTitle').textContent = 'Modifier ' + client.nom;
+    document.getElementById('modalOverlay').classList.add('show');
+  };
+
   window.openAddModal = function() {
+    editingId = null;
+    document.getElementById('clientModalTitle').textContent = 'Nouveau client';
     document.getElementById('modalOverlay').classList.add('show');
   };
   window.closeModal = function() {
+    editingId = null;
+    document.getElementById('clientModalTitle').textContent = 'Nouveau client';
     document.getElementById('modalOverlay').classList.remove('show');
     ['newNom','newProjectId','newApiKey','newClientUrl','newComptoirUrl',
      'newMontant','newNote','newDateDebut','newDateRenouvellement'].forEach(id => {
@@ -507,9 +531,11 @@
     const montantMensuel = document.getElementById('newMontant').value;
     const noteInterne = document.getElementById('newNote').value.trim();
 
+    const previous = editingId ? getClients().find(c => c.id === editingId) : null;
     const client = {
-      id: Date.now(), nom, projectId, apiKey, clientUrl, comptoirUrl,
-      addedAt: new Date().toISOString(),
+      ...(previous || {}),
+      id: previous ? previous.id : Date.now(), nom, projectId, apiKey, clientUrl, comptoirUrl,
+      addedAt: previous && previous.addedAt ? previous.addedAt : new Date().toISOString(),
       // Abonnement
       plan, statutAbonnement, dateDebut, dateRenouvellement,
       montantMensuel: montantMensuel ? parseFloat(montantMensuel) : null,
@@ -523,8 +549,10 @@
       return;
     }
     closeModal();
+    // Projet Firebase changé : recharger la page pour se connecter au nouveau projet
+    if (previous && (previous.projectId !== projectId || previous.apiKey !== apiKey)) { location.reload(); return; }
     if (window.loadClients) window.loadClients();
-    showToast('✓ Client ajouté !');
+    showToast(previous ? '✓ Fiche modifiée' : '✓ Client ajouté !');
   };
 
   // ── Suppression d'un commerce : retrait de la liste, ou suppression complète des données ──
@@ -920,6 +948,7 @@
             ${client.comptoirUrl ? `<a href="${client.comptoirUrl}" target="_blank" class="btn-link btn-link-primary">Comptoir ↗</a>` : ''}
             ${client.clientUrl ? `<button type="button" class="btn-link btn-link-secondary btn-qr" onclick="openQrPoster(${client.id}, 'client')">QR client</button>` : ''}
             ${client.comptoirUrl ? `<button type="button" class="btn-link btn-link-secondary btn-qr" onclick="openQrPoster(${client.id}, 'comptoir')">QR comptoir</button>` : ''}
+            <button class="btn-suspend btn-edit" onclick="openEditModal(${client.id})">Modifier</button>
             <button class="btn-suspend" id="suspend-btn-${client.id}" onclick="toggleSuspend(${client.id})">Suspendre</button>
             <button class="btn-delete" onclick="deleteClient(${client.id})">Supprimer</button>
           </div>
